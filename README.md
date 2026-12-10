@@ -52,6 +52,7 @@ https://github.com/user-attachments/assets/2beb3bbe-1006-4bad-8492-f8aa60174484
 - **PDF-Import** mit automatischer Spalten-Erkennung – auch für im Browser als PDF gespeicherte Rezeptseiten; Zutaten werden in Menge, Einheit und Name zerlegt
 - **Web-Import** von Chefkoch, Kaufland, Lidl und hunderten weiteren Seiten
 - **📋 Text-Import**: Rezept aus freiem Text einfügen (Instagram-/Facebook-Bildunterschrift, WhatsApp, Koch-App) – wird automatisch in Zutaten & Schritte zerlegt, editierbare Vorschau
+- **📷 Foto-Import per KI**: Kochbuchseite, Zettel oder Screenshot fotografieren oder aus der Galerie wählen (bis zu 5 Fotos pro Rezept, Reihenfolge änderbar) – der KI-Dienst aus deinem Home Assistant (AI Task) liest den Text, danach dieselbe Vorschau wie beim Text-Import. Nur sichtbar, wenn in HA ein KI-Dienst eingerichtet ist, der Bilder annimmt; die Fotos werden nach dem Lesen gelöscht
 - **👨‍🍳 Kochmodus**: Vollbild-Ansicht Schritt für Schritt beim Kochen – große Schrift, Fortschrittsbalken, einblendbare Zutaten, Bildschirm bleibt an (Wake Lock)
 - **⏱️ Zeitangaben**: Vorbereitungs-, Koch-/Back- und Gesamtzeit – beim Web-/Text-Import automatisch übernommen, auf der Rezeptseite und im Kochmodus angezeigt
 - **🗓️ Saison & Anlass**: Jahreszeiten, Feste (Ostern, Weihnachten, Silvester, …) und eigene Anlässe am Rezept anhaken – als Schildchen auf Rezeptkarte und Rezeptseite
