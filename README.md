@@ -41,7 +41,8 @@ https://github.com/user-attachments/assets/2beb3bbe-1006-4bad-8492-f8aa60174484
 - **Einzelpreis × Menge** = automatischer Gesamtpreis
 - **Drag & Drop** Sortierung
 - Erledigte Artikel automatisch in den Vorrat buchen – Einträge merken sich ihr Produkt; passt ein Eintrag zu keinem Produkt, wählst du beim Einbuchen per 🔗 ein vorhandenes oder legst ein neues an
-- Auto-Befüllung aus Produkten unter Mindestmenge
+- Auto-Befüllung aus Produkten unter Mindestmenge – per Knopf oder automatisch beim Ausbuchen (Einstellung)
+- **Scanner über Home Assistant** – ESP32- oder USB-Scanner bucht aus, ein oder auf die Liste, ohne Handy ([siehe unten](#-scanner-über-home-assistant))
 
 ### 📖 Rezepte
 - **Vorrat-Abgleich mit echten Mengen**: rechnet g ↔ kg, ml ↔ l und Packungen (über den Packungsinhalt) um, zählt alle Lagerorte zusammen und erkennt Schreibweisen (Zwiebel/Zwiebeln, Hackfleisch/Gehacktes, „Mehl (Type 405)")
@@ -186,6 +187,137 @@ actions:
       media_player_entity_id: media_player.DEIN_LAUTSPRECHER
       message: "Der Kochtimer {{ state_attr('sensor.vorrat_kochtimer', 'label') }} ist fertig."
 ```
+
+---
+
+## 📷 Scanner über Home Assistant
+
+Ein Barcode-Scanner, der an Home Assistant hängt – z. B. ein ESP32 mit Scanner-Modul (ESPHome) oder ein
+USB-Scanner am HA-Server –, kann direkt in den Vorrat buchen, ganz ohne Handy. Dafür lauscht das Add-on auf
+das **Event `vorrat_scan`**. Eine Automation in deinem HA reicht den gescannten Code dorthin weiter.
+
+| Feld | Pflicht | Bedeutung |
+|------|---------|-----------|
+| `barcode` | ja | der gescannte Code (EAN/UPC, nur Ziffern) |
+| `modus` | ja | `aus` = leer/verbraucht · `ein` = aufgefüllt · `liste` = auf die Einkaufsliste |
+| `menge` | nein | Menge in der Einheit des Produkts; ohne Angabe eine Packung (bei g/kg/ml/l die Packungsgröße aus Open Food Facts) |
+| `quelle` | nein | freier Text (z. B. welcher Scanner) – kommt in der Rückmeldung unverändert zurück |
+
+**Was passiert:**
+- **`aus`** – Bestand sinkt (nie unter 0). Mit der Einstellung *„Unter Mindestmenge automatisch auf die Einkaufsliste"* kommt das Produkt mit der fehlenden Menge auf die Liste, sobald es unter seine Mindestmenge fällt.
+- **`ein`** – Bestand steigt. Steht das Produkt (fest verknüpft) auf der Einkaufsliste, wird der Eintrag gleich abgehakt. Freitext-Einträge bleiben stehen.
+- **`liste`** – das Produkt kommt auf die Einkaufsliste (nicht doppelt).
+- **Unbekannter Barcode** – es wird nichts angelegt; die Rückmeldung sagt „unbekannt" (mit dem Namen aus Open Food Facts, falls bekannt). Den Barcode dann einmal in der App einem Produkt geben: mit 📷 an der Suche scannen und „➕ Neu anlegen“ oder „🔗 Vorhandenem Produkt zuordnen“ wählen.
+- **Mehrere MHD-Zeilen** eines Produkts: gebucht wird wie bei − und + die Zeile mit dem frühesten MHD (beim Ausbuchen nur Zeilen mit Bestand); Bestand und Mindestmenge gelten für das ganze Produkt.
+- Derselbe Code im selben Modus innerhalb von 2 Sekunden zählt nur einmal (Schutz vor Doppel-Lesungen).
+
+**Rückmeldung:** Nach jedem Scan feuert das Add-on **`vorrat_scan_ergebnis`** mit `status` (`ok` / `unbekannt` / `fehler`), `erfolg`, `meldung` (ganzer Satz, z. B. *„Milch: noch 1 Packung im Vorrat."*), `meldung_kurz` (für Ansagen beim Einscannen, z. B. *„Milch, jetzt 3"*), `produkt`, `bestand`, `einheit`, `unter_mindestmenge`, `auf_einkaufsliste` und ggf. `quelle`.
+
+**Einstellungen → „📷 Scanner über Home Assistant & Nachkaufen":** Verbindungsstatus und letzter Scan, die Einstellung *„Unter Mindestmenge automatisch auf die Einkaufsliste"* (gilt auch für ➖ in der App) und die Ziel-Liste.
+
+> 💡 **Ohne Scanner ausprobieren:** *Entwicklerwerkzeuge → Ereignisse → Ereignis auslösen*: Ereignistyp `vorrat_scan`, Daten `{"barcode": "4012345678901", "modus": "aus"}` (Barcode eines Produkts aus deinem Vorrat). Die Antwort siehst du, wenn du vorher in einem zweiten Tab auf `vorrat_scan_ergebnis` lauschst.
+
+### Ein Scanner ohne Löten
+Erprobt ist ein **M5Stack Atom Lite** auf einer **Atomic QRCode2 Base**: einfach zusammenstecken, per USB-C einmal mit ESPHome bespielen, danach Updates per WLAN. Die ESPHome-Konfiguration gibt es fertig im Projekt [dvejsada/ha-barcode-scanner](https://github.com/dvejsada/ha-barcode-scanner) (eigene Lizenz, darum hier nur verlinkt). Sie feuert bei jedem Scan das Event `esphome.barcode_scanned` mit `barcode` und `device` und liest nach einem Druck auf den Knopf oben am Atom (oder auf die Entität *„Test Manual Scan"*).
+
+Praxistipps:
+- **Lesezeit:** In der Konfiguration `scan_timeout: 10s` statt `3s` setzen – sonst bleibt kaum Zeit, das Produkt vor das Fenster zu halten. Nach dem ersten erkannten Code hört der Scanner ohnehin sofort auf.
+- **Gerätename kurz halten:** Der ESPHome-Assistent baut aus dem Namen den Namen des Ersatz-WLANs (*„… Fallback Hotspot"*). Ist der länger als 32 Bytes (Umlaute zählen doppelt), bricht er mit *„SSID can't be longer than 32 bytes"* ab.
+- **Erstinstallation vom Rechner:** Läuft Home Assistant ohne HTTPS, öffnet *„An diesen Computer angeschlossen"* den Flasher auf web.esphome.io – das braucht Chrome oder Edge, Safari kann es nicht.
+
+### Beispiel 1: Scanner-Code an das Add-on weitergeben
+Den Modus wählst du über einen Helfer: *Einstellungen → Geräte & Dienste → Helfer → Dropdown* mit den Optionen `aus`, `ein`, `liste` (hier `input_select.vorrat_scan_modus`, Anfangswert `aus`). `device` ist der ESPHome-Name deines Scanners:
+
+```yaml
+alias: 📷 Scanner → Vorratsverwaltung
+mode: queued
+triggers:
+  - trigger: event
+    event_type: esphome.barcode_scanned
+    event_data:
+      device: DEIN_SCANNER
+actions:
+  - event: vorrat_scan
+    event_data:
+      barcode: "{{ trigger.event.data.barcode }}"
+      modus: "{{ states('input_select.vorrat_scan_modus') }}"
+      quelle: Küche
+```
+
+### Beispiel 2: Modus per Fernbedienung wählen – der Scanner liest gleich mit
+Jede Fernbedienung geht; hier die Tasten einer Zigbee2MQTT-Fernbedienung. Nach dem Moduswechsel wird die Scan-Taste des Scanners gedrückt, so muss niemand an den Knopf am Atom:
+
+```yaml
+alias: 📷 Scan-Modus per Fernbedienung
+mode: queued
+triggers:
+  - trigger: mqtt
+    topic: zigbee2mqtt/DEINE_FERNBEDIENUNG/action
+    payload: "off"
+    id: aus
+  - trigger: mqtt
+    topic: zigbee2mqtt/DEINE_FERNBEDIENUNG/action
+    payload: "on"
+    id: ein
+  - trigger: mqtt
+    topic: zigbee2mqtt/DEINE_FERNBEDIENUNG/action
+    payload: arrow_left_click
+    id: liste
+actions:
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.vorrat_scan_modus
+    data:
+      option: "{{ trigger.id }}"
+  - action: button.press
+    target:
+      entity_id: button.DEIN_SCANNER_TEST_MANUAL_SCAN
+```
+
+### Beispiel 3: Einkäufe am Stück einscannen
+Im Modus `ein` und `liste` startet der Scanner nach jedem erkannten Code von selbst wieder – 3 Sekunden Pause zum Wegnehmen, dann liest er wieder. Kommt nichts mehr, hört er nach seiner Lesezeit auf:
+
+```yaml
+alias: 📷 Weiterscannen
+mode: restart
+triggers:
+  - trigger: event
+    event_type: esphome.barcode_scanned
+    event_data:
+      device: DEIN_SCANNER
+conditions:
+  - condition: state
+    entity_id: input_select.vorrat_scan_modus
+    state: [ein, liste]
+actions:
+  - delay:
+      seconds: 3
+  - action: button.press
+    target:
+      entity_id: button.DEIN_SCANNER_TEST_MANUAL_SCAN
+```
+Tipp: Damit niemand versehentlich im Modus `ein` bleibt, den Modus 2 Minuten nach dem letzten Scan per Automation zurück auf `aus` stellen.
+
+### Beispiel 4: Ansage, was gebucht wurde
+`meldung_kurz` hält die Ansagen beim Einscannen kurz, sodass sie sich nicht stauen:
+
+```yaml
+alias: 📷 Scan – Ansage
+mode: queued
+triggers:
+  - trigger: event
+    event_type: vorrat_scan_ergebnis
+    event_data:
+      quelle: Küche
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.DEINE_TTS_ENGINE
+    data:
+      media_player_entity_id: media_player.DEIN_LAUTSPRECHER
+      message: "{{ trigger.event.data.meldung_kurz }}"
+```
+Statt einer Ansage geht genauso eine LED oder ein Piepton am Scanner: `trigger.event.data.status` ist `ok`, `unbekannt` oder `fehler`.
 
 ---
 

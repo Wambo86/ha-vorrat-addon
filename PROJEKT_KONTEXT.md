@@ -91,7 +91,9 @@ Rezept: id, name, beschreibung, anleitung, portionen,
 RezeptZutat: id, rezept_id, name, menge, einheit
 
 Einstellungen: id, sprache, waehrung, theme (light|dark|ha|glas – THEMES), farbe (FARBEN), kalender_entity,
-               timer_notify (notify-Dienst, "" = keiner), timer_text (Vorlage, "" = Standard)
+               timer_notify (notify-Dienst, "" = keiner), timer_text (Vorlage, "" = Standard),
+               mindest_auto_liste (Bool) – unter Mindestmenge beim Ausbuchen automatisch auf die Liste,
+               scan_liste_id (None = älteste Liste) – Ziel-Liste für Scans und automatische Einträge
 
 Stammdaten: id, typ (lagerort/kategorie/einheit), name, ist_frost
             (UNIQUE: typ + name) – verwaltbare Listen
@@ -315,6 +317,18 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
   5-Min-Schleife -> Sensor überlebt HA-Neustarts (REST-States sind sonst flüchtig).
   HA-Helfer _ha_post() mit raise_for_status + Logging. Portabel: notify-Liste live per
   ha_notify_dienste() (/api/services), nichts hartkodiert.
+- Scan-Event (ESP32-/USB-Scanner über HA): Daemon-Thread scan_listener_starten() →
+  _scan_listener_schleife() abonniert per Websocket (ws://supervisor/core/websocket, subscribe_events)
+  das Event vorrat_scan, ping bei Stille, Neuverbindung mit Backoff 5→60 s; SCAN_STATUS für die
+  Einstellungen. scan_event_annehmen(): Entprellung (gleicher Code+Modus < 2 s), quelle wird
+  durchgereicht, feuert vorrat_scan_ergebnis (meldung + meldung_kurz für Ansagen, _kurzname()).
+  scan_verarbeiten(barcode, modus, menge): aus/ein/liste, unbekannter Code → status „unbekannt“ (nichts
+  anlegen). Mehrere Zeilen mit demselben Barcode (MHD): wie − und + die mit dem frühesten MHD, bei aus nur
+  Zeilen mit Bestand; bestand/mindestmenge im Ergebnis über gruppe_bestand() je Produkt.
+- „Unter Mindestmenge → Einkaufsliste“: EINE Stelle mindestmenge_auf_liste(p, liste, ueberall) für
+  „⚡ Auto“, Scan „aus“ und ➖ (nachkauf_pruefen() prüft die Einstellung mindest_auto_liste), gerechnet
+  wie unter_mindest_gruppen() über alle MHD-Zeilen (gruppe_zeilen()/gruppe_bestand());
+  Ziel-Liste über standard_einkaufsliste(scan_liste_id).
 - PDF-Import mit Spalten-Erkennung (Kaufland-Format, seit 2.0.4 auch ausgedruckte Rezeptseiten, PR #10 von
   redfox1921): pdf_spalten_grenze() sucht die echte Lücke, pdf_seitenrand() erkennt Kopf-/Fußzeilen nur am
   Seitenrand, zutat_parsen() zerlegt in Menge/Einheit/Name; Zutatenzeile als Include _zutat_zeile.html
