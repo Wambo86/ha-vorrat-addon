@@ -8,6 +8,21 @@
 - Bestehende Einträge werden beim Start einmalig mit dem Produkt gleichen Namens verknüpft (gleiche Einheit bevorzugt)
 - Freitext-Einträge ohne Produkt bleiben möglich; wird ein Produkt gelöscht, bleibt sein Listeneintrag als Freitext stehen
 
+### 📷 Scanner über Home Assistant
+- Neues Event `vorrat_scan`: Ein Scanner an Home Assistant (ESP32 mit ESPHome, USB-Scanner) bucht direkt – Modus `aus` (leer/verbraucht), `ein` (aufgefüllt) oder `liste` (auf die Einkaufsliste), optional mit `menge`
+- Nach jedem Scan antwortet die App mit dem Event `vorrat_scan_ergebnis` (Status, Produkt, neuer Bestand, fertiger Satz für eine Ansage, dazu ein kurzer Satz `meldung_kurz` wie „Milch, jetzt 3“ fürs Einscannen am Stück) – z. B. für eine Sprachausgabe oder eine LED am Scanner
+- Mehrere MHD-Zeilen eines Produkts: gebucht wird wie bei − und + die Zeile mit dem frühesten MHD, Bestand und Mindestmenge gelten fürs ganze Produkt
+- Unbekannte Barcodes legen nichts an, sondern werden als „unbekannt“ gemeldet (mit dem Namen aus Open Food Facts, falls bekannt)
+- `ein` hakt einen fest verknüpften Eintrag auf der Einkaufsliste gleich ab; Freitext-Einträge bleiben stehen
+- Doppel-Lesungen (gleicher Code, gleicher Modus innerhalb von 2 Sekunden) zählen nur einmal
+- Die App verbindet sich nach einem Neustart von Home Assistant von selbst wieder; Verbindungsstatus und letzter Scan stehen in den Einstellungen
+- Anleitung in der README: Scanner ohne Löten (M5Stack Atom Lite + Atomic QRCode2 Base, im Alltag erprobt) und Beispiel-Automationen für Modus per Fernbedienung, Einscannen am Stück und Ansagen
+
+### 🛒 Unter Mindestmenge automatisch auf die Einkaufsliste
+- Neue Einstellung: Fällt ein Produkt beim Ausbuchen (Scan oder ➖ in der App) unter seine Mindestmenge, kommt es mit der fehlenden Menge auf die Liste – wenn es nicht schon auf einer Liste steht
+- Ziel-Liste für Scans und automatische Einträge wählbar (Standard: die älteste Liste)
+- „⚡ Auto“, Scan und die neue Einstellung nutzen dieselbe Logik (Mindestmenge je Produkt über alle MHD-Zeilen)
+
 ### 🐛 Fehlerbehebungen
 - Einkaufsliste: Beim Buchen in den Bestand wurde das Produkt über einen Teil des Namens gesucht – „Milch“ landete so z. B. bei „Hafermilch“. Ohne Verknüpfung zählt jetzt nur noch der ganze Name (Groß-/Kleinschreibung egal)
 - „Alle buchen“: Mehrere erledigte Einträge mit demselben neuen Namen legen nur noch ein Produkt an statt mehrere

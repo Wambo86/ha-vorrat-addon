@@ -196,6 +196,8 @@ class Einstellungen(db.Model):
     kalender_entity = db.Column(db.String(100), default="")
     timer_notify = db.Column(db.String(100), default="")   # notify-Dienst der Installation, "" = keiner
     timer_text = db.Column(db.String(200), default="")      # Nachrichten-Vorlage, "" = Standard
+    mindest_auto_liste = db.Column(db.Boolean, default=False)  # unter Mindestmenge → automatisch auf die Liste
+    scan_liste_id = db.Column(db.Integer, nullable=True)       # Ziel-Liste für Scans/Automatik, None = älteste
 
 class Stammdaten(db.Model):
     """Verwaltbare Listen: Lagerorte, Kategorien, Einheiten (typ + name)."""
@@ -2596,6 +2598,10 @@ def menge_anpassen(id):
         p.menge += wert
     elif aktion == "verringern":
         p.menge = max(0, p.menge - wert)
+        e = nachkauf_pruefen(p)
+        if e:
+            flash(f"'{p.name}' ist unter der Mindestmenge – steht jetzt auf der Einkaufsliste "
+                  f"'{e.liste.name}'.", "info")
     db.session.commit()
     # Aus der Detailseite aufgerufen → dorthin zurück
     if request.args.get("von") == "detail" or request.form.get("von") == "detail":
@@ -2704,6 +2710,67 @@ def eintrag_in_bestand(e, produkte=None):
     e.in_bestand = True
     return p, neu
 
+def offener_eintrag(p, liste_id=None):
+    """Offener Listeneintrag zu einem Produkt (per Produkt-ID oder gleichem Namen) –
+    auf einer bestimmten Liste oder, ohne liste_id, auf irgendeiner."""
+    q = Einkaufsliste.query.filter(Einkaufsliste.erledigt == False,  # noqa: E712
+                                   db.or_(Einkaufsliste.produkt_id == p.id, Einkaufsliste.name == p.name))
+    if liste_id is not None:
+        q = q.filter(Einkaufsliste.liste_id == liste_id)
+    return q.order_by(Einkaufsliste.id).first()
+
+def standard_einkaufsliste(liste_id=None):
+    """Ziel-Liste für Scans und automatische Einträge: die gewählte, sonst (auch wenn sie inzwischen
+    gelöscht wurde) die älteste, notfalls eine neue Liste „Einkauf“ – ohne Commit."""
+    liste = EinkaufsListe.query.get(liste_id) if liste_id else None
+    if not liste:
+        liste = EinkaufsListe.query.order_by(EinkaufsListe.erstellt, EinkaufsListe.id).first()
+    if not liste:
+        liste = EinkaufsListe(name="Einkauf")
+        db.session.add(liste)
+        db.session.flush()
+    return liste
+
+def gruppe_zeilen(p):
+    """Alle Zeilen desselben Produkts (andere MHD) – gleicher Name + gleiche Einheit wie
+    _gruppen_schluessel(); mindestens p selbst."""
+    kandidaten = Produkt.query.filter(Produkt.einheit == p.einheit) if p.einheit else Produkt.query
+    return [q for q in kandidaten.all() if _gruppen_schluessel(q) == _gruppen_schluessel(p)] or [p]
+
+def gruppe_bestand(p):
+    """(Gesamtmenge, Mindestmenge) des Produkts über alle seine MHD-Zeilen – wie gruppen_summen():
+    Mindestmenge = die größte der Zeilen."""
+    _, summe, mind = gruppen_summen(gruppe_zeilen(p))[_gruppen_schluessel(p)]
+    return round(summe, 3), mind
+
+def mindestmenge_auf_liste(p, liste, ueberall=False):
+    """EINZIGE Stelle für „unter Mindestmenge → Einkaufsliste“ – genutzt von „⚡ Auto“, vom Scan-Modus
+    „aus“ und vom Ausbuchen in der App (Einstellung mindest_auto_liste). Die Mindestmenge gilt wie in
+    unter_mindest_gruppen() je Produkt über alle MHD-Zeilen. Setzt die Fehlmenge mit Produkt-ID auf
+    die Liste, wenn das Produkt darunter liegt und dort (ueberall=True: auf keiner Liste) noch offen
+    steht. Gibt den neuen Eintrag oder None zurück – ohne Commit."""
+    summe, mind = gruppe_bestand(p)
+    if summe >= (mind or 0):
+        return None
+    if offener_eintrag(p, None if ueberall else liste.id):
+        return None
+    e = Einkaufsliste(liste=liste, name=p.name, menge=round(mind - summe, 3),
+                      einheit=p.einheit, produkt_id=p.id)
+    db.session.add(e)
+    return e
+
+def nachkauf_pruefen(p):
+    """Nach dem Ausbuchen: bei eingeschalteter Einstellung „unter Mindestmenge automatisch auf die
+    Einkaufsliste“ das Produkt auf die Ziel-Liste setzen (wenn es auf keiner Liste offen steht).
+    Gibt den neuen Eintrag oder None zurück – ohne Commit."""
+    s = get_settings()
+    if not s.mindest_auto_liste:
+        return None
+    summe, mind = gruppe_bestand(p)
+    if summe >= (mind or 0):
+        return None  # keine Liste anlegen, wenn es nichts nachzukaufen gibt
+    return mindestmenge_auf_liste(p, standard_einkaufsliste(s.scan_liste_id), ueberall=True)
+
 def einkauf_produkte_verknuepfen(cur):
     """Migration: bestehende Listeneinträge mit dem Produkt gleichen Namens verknüpfen (gleiche Einheit
     bevorzugt). Einträge ohne eindeutigen Namenstreffer bleiben Freitext. cur = sqlite3-Cursor."""
@@ -2791,18 +2858,9 @@ def einkauf_hinzufuegen(liste_id):
 
 @app.route("/einkauf/liste/<int:liste_id>/auto", methods=["POST"])
 def einkauf_auto(liste_id):
+    liste = EinkaufsListe.query.get_or_404(liste_id)
     unter_mindest = unter_mindest_gruppen(Produkt.query.all())
-    hinzugefuegt = 0
-    for p in unter_mindest:
-        existiert = Einkaufsliste.query.filter(
-            Einkaufsliste.liste_id == liste_id, Einkaufsliste.erledigt == False,  # noqa: E712
-            db.or_(Einkaufsliste.produkt_id == p.id, Einkaufsliste.name == p.name)).first()
-        if not existiert:
-            fehlend = p.mindestmenge - p.gruppe_menge  # Mindestmenge gilt je Produkt über alle MHD-Zeilen
-            e = Einkaufsliste(liste_id=liste_id, name=p.name, menge=fehlend, einheit=p.einheit,
-                              produkt_id=p.id)
-            db.session.add(e)
-            hinzugefuegt += 1
+    hinzugefuegt = sum(1 for p in unter_mindest if mindestmenge_auf_liste(p, liste))
     db.session.commit()
     flash(f"{hinzugefuegt} Artikel hinzugefügt.", "success")
     return redirect(url_for("einkauf_liste", liste_id=liste_id))
@@ -4489,6 +4547,10 @@ def einstellungen():
             s.timer_notify = dienst
         if "timer_text" in request.form:
             s.timer_text = request.form.get("timer_text", "").strip()[:200]
+        if "scan_einstellungen" in request.form:  # Checkbox fehlt im POST, wenn sie aus ist
+            s.mindest_auto_liste = bool(request.form.get("mindest_auto_liste"))
+            liste_id = request.form.get("scan_liste_id", type=int)
+            s.scan_liste_id = liste_id if liste_id and EinkaufsListe.query.get(liste_id) else None
         db.session.commit()
         flash("Einstellungen gespeichert.", "success")
         return redirect(url_for("einstellungen"))
@@ -4499,9 +4561,11 @@ def einstellungen():
         "kategorie": stammdaten_mit_anzahl("kategorie"),
         "einheit":   stammdaten_mit_anzahl("einheit"),
     }
+    listen = EinkaufsListe.query.order_by(EinkaufsListe.erstellt, EinkaufsListe.id).all()
     return render_template("einstellungen.html",
         settings=s, einkauf_count=einkauf_count, kalender=kalender,
-        notify_dienste=notify_dienste, verwaltung=verwaltung)
+        notify_dienste=notify_dienste, verwaltung=verwaltung,
+        listen=listen, scan_status=SCAN_STATUS, im_ha=bool(os.environ.get("SUPERVISOR_TOKEN")))
 
 # ── HA Kalender Integration ───────────────────────────────────────────────────
 
@@ -4837,6 +4901,238 @@ def kochtimer_test():
               + (f" + notify.{dienst}" if dienst else "") + ".", "success")
     return redirect(url_for("einstellungen"))
 
+# ── Scan-Event aus Home Assistant (ESP32-/USB-Scanner) ─────────────────────────
+# Ein Scanner meldet sich bei Home Assistant, eine Automation feuert das Event vorrat_scan:
+#   event_type: vorrat_scan
+#   event_data: {barcode: "4001234567890", modus: aus|ein|liste, menge: 1 (optional), quelle: "…" (optional)}
+# Die App lauscht per Websocket darauf, bucht und antwortet mit dem Event vorrat_scan_ergebnis.
+
+SCAN_EVENT = "vorrat_scan"
+SCAN_ERGEBNIS_EVENT = "vorrat_scan_ergebnis"
+SCAN_MODI = ("aus", "ein", "liste")
+SCAN_ENTPRELLUNG_S = 2.0  # gleicher Code im gleichen Modus innerhalb dieser Zeit = Doppel-Lesung
+_scan_zuletzt = {}         # (barcode, modus) → time.monotonic()
+_scan_lock = threading.Lock()
+SCAN_STATUS = {"verbunden": False, "letzter": None}  # für die Anzeige in den Einstellungen
+
+def _scan_produkt(kandidaten, modus):
+    """Welche Zeile gebucht wird, wenn mehrere Produkte/MHD-Zeilen denselben Barcode haben – wie − und +
+    in der Übersicht die Zeile mit dem frühesten MHD; beim Ausbuchen nur Zeilen mit Bestand."""
+    if modus == "aus":
+        kandidaten = [p for p in kandidaten if (p.menge or 0) > 0] or kandidaten
+    return min(kandidaten, key=lambda p: (p.mhd is None, p.mhd or date.max, p.id))
+
+def _kurzname(name):
+    """Produktname für kurze Ansagen: bis zur ersten Zahl oder Klammer
+    („Frische Weidemilch 1.5% Fett (Arla)“ → „Frische Weidemilch“)."""
+    kurz = re.sub(r"\s*[\(\d].*$", "", name or "").strip()
+    return kurz or (name or "")
+
+def _scan_ergebnis(barcode, modus, status, meldung, p=None, kurz=None, **extra):
+    """Einheitliches Ergebnis (wird 1:1 als vorrat_scan_ergebnis gefeuert). bestand/mindestmenge gelten
+    wie in der Übersicht je Produkt über alle MHD-Zeilen. meldung_kurz = Satz für Ansagen beim
+    Einscannen vieler Produkte hintereinander."""
+    summe, mind = gruppe_bestand(p) if p else (None, None)
+    erg = {"barcode": barcode, "modus": modus, "status": status, "erfolg": status == "ok",
+           "meldung": meldung, "meldung_kurz": kurz or meldung,
+           "produkt": p.name if p else None, "produkt_id": p.id if p else None,
+           "bestand": summe, "einheit": p.einheit if p else None, "mindestmenge": mind,
+           "unter_mindestmenge": bool(p and summe < (mind or 0))}
+    erg.update(extra)
+    return erg
+
+def scan_verarbeiten(barcode, modus, menge=None):
+    """Verarbeitet einen Scan und gibt das Ergebnis-Dict zurück (mit Commit).
+    status: ok | unbekannt (Barcode keinem Produkt zugeordnet) | fehler."""
+    barcode = re.sub(r"\D", "", str(barcode or ""))
+    modus = str(modus or "").strip().lower()
+    if not (6 <= len(barcode) <= 14):
+        return _scan_ergebnis(barcode, modus, "fehler", "Ungültiger Barcode.")
+    if modus not in SCAN_MODI:
+        return _scan_ergebnis(barcode, modus, "fehler",
+                              f"Unbekannter Modus „{modus}“ – erlaubt: {', '.join(SCAN_MODI)}.")
+    if menge is not None:
+        menge = _zahl_oder_none(str(menge))  # Event-Daten: Zahl oder Text („1,5“)
+        if menge is None or not (0 < menge < 1_000_000):
+            return _scan_ergebnis(barcode, modus, "fehler", "Ungültige Menge.")
+
+    kandidaten = Produkt.query.filter(Produkt.barcode.in_(barcode_varianten(barcode))).all()
+    if not kandidaten:
+        daten, _ = openfoodfacts_abrufen(barcode)
+        name = (daten or {}).get("name") or None
+        meldung = (f"{name} ist noch nicht im Vorrat." if name
+                   else f"Barcode {barcode} ist keinem Produkt zugeordnet.")
+        return _scan_ergebnis(barcode, modus, "unbekannt", meldung, off_name=name,
+                              kurz=f"{_kurzname(name)} unbekannt" if name else "Unbekannter Barcode")
+
+    p = _scan_produkt(kandidaten, modus)
+    einheit = p.einheit or ""
+    kurz = _kurzname(p.name)
+
+    if modus == "liste":
+        if offener_eintrag(p):
+            return _scan_ergebnis(barcode, modus, "ok", f"{p.name} steht schon auf der Einkaufsliste.", p,
+                                  kurz=f"{kurz} steht schon auf der Liste",
+                                  aktion="schon_auf_liste", auf_einkaufsliste=True)
+        summe, mind = gruppe_bestand(p)
+        fehlend = round((mind or 0) - summe, 3)
+        anzahl = menge or (fehlend if fehlend > 0 else None) or scan_zubuchmenge(p, barcode) or 1
+        liste = standard_einkaufsliste(get_settings().scan_liste_id)
+        db.session.add(Einkaufsliste(liste=liste, name=p.name, menge=round(anzahl, 3), einheit=einheit,
+                                     produkt_id=p.id))
+        db.session.commit()
+        return _scan_ergebnis(barcode, modus, "ok", f"{p.name} steht jetzt auf der Einkaufsliste „{liste.name}“.",
+                              p, kurz=f"{kurz} auf der Liste", aktion="auf_liste", menge=round(anzahl, 3),
+                              auf_einkaufsliste=True, liste=liste.name)
+
+    wert = menge or scan_zubuchmenge(p, barcode)
+    if not wert:
+        return _scan_ergebnis(barcode, modus, "fehler",
+                              f"Packungsgröße von {p.name} unbekannt – bitte die Menge mitschicken "
+                              f"oder in der App buchen.", p)
+
+    if modus == "aus":
+        war_leer = gruppe_bestand(p)[0] <= 0
+        p.menge = max(0, round((p.menge or 0) - wert, 3))
+        e = nachkauf_pruefen(p)
+        db.session.commit()
+        summe, mind = gruppe_bestand(p)
+        if war_leer:
+            meldung, kurz_text = f"{p.name} war schon aufgebraucht.", f"{kurz} war schon aufgebraucht"
+        elif summe <= 0:
+            meldung, kurz_text = f"{p.name} ist aufgebraucht.", f"{kurz} aufgebraucht"
+        else:
+            meldung = f"{p.name}: noch {zahl_de(summe, 3)} {einheit} im Vorrat."
+            kurz_text = f"{kurz}, noch {zahl_de(summe, 3)}"
+        auf_liste = bool(e or offener_eintrag(p))
+        if e:
+            meldung += f" Steht jetzt auf der Einkaufsliste „{e.liste.name}“."
+            kurz_text += ", auf der Einkaufsliste"
+        elif summe < (mind or 0) and not auf_liste:
+            meldung += " Unter Mindestmenge."
+        return _scan_ergebnis(barcode, modus, "ok", meldung.replace("  ", " "), p, kurz=kurz_text,
+                              aktion="ausgebucht", menge=round(wert, 3), auf_einkaufsliste=auf_liste,
+                              liste=e.liste.name if e else None)
+
+    # modus == "ein": zubuchen; ein mit dem Produkt (einer seiner MHD-Zeilen) verknüpfter offener
+    # Listeneintrag wird abgehakt. Freitext-Einträge bleiben stehen (keine Buchung ohne feste Zuordnung).
+    p.menge = round((p.menge or 0) + wert, 3)
+    zeilen_ids = [q.id for q in gruppe_zeilen(p)]
+    e = (Einkaufsliste.query.filter(Einkaufsliste.produkt_id.in_(zeilen_ids), Einkaufsliste.erledigt == False)  # noqa: E712
+         .order_by(Einkaufsliste.hinzugefuegt, Einkaufsliste.id).first())
+    if e:
+        e.erledigt = True
+        e.in_bestand = True  # gebucht ist die gescannte Menge, nicht die Listenmenge
+    db.session.commit()
+    summe, _ = gruppe_bestand(p)
+    meldung = f"{p.name} aufgefüllt: jetzt {zahl_de(summe, 3)} {einheit}.".replace(" .", ".")
+    if e:
+        meldung += " Von der Einkaufsliste abgehakt."
+    return _scan_ergebnis(barcode, modus, "ok", meldung, p, kurz=f"{kurz}, jetzt {zahl_de(summe, 3)}",
+                          aktion="eingebucht", menge=round(wert, 3),
+                          abgehakt=bool(e), auf_einkaufsliste=bool(offener_eintrag(p)))
+
+def scan_event_annehmen(daten):
+    """Nimmt die event_data eines vorrat_scan-Events an: entprellen, verarbeiten, Ergebnis feuern.
+    Gibt das Ergebnis zurück (None = als Doppel-Lesung verworfen). Braucht einen App-Kontext."""
+    daten = daten if isinstance(daten, dict) else {}
+    barcode = re.sub(r"\D", "", str(daten.get("barcode") or ""))
+    modus = str(daten.get("modus") or "").strip().lower()
+    jetzt = time.monotonic()
+    with _scan_lock:
+        zuletzt = _scan_zuletzt.get((barcode, modus))
+        if zuletzt is not None and jetzt - zuletzt < SCAN_ENTPRELLUNG_S:
+            print(f"Scan {barcode} ({modus}) doppelt innerhalb {SCAN_ENTPRELLUNG_S:g} s – ignoriert", flush=True)
+            return None
+        _scan_zuletzt[(barcode, modus)] = jetzt
+        for k in [k for k, t in _scan_zuletzt.items() if jetzt - t > 60]:
+            del _scan_zuletzt[k]  # nicht endlos wachsen lassen
+    try:
+        erg = scan_verarbeiten(barcode, modus, daten.get("menge"))
+    except Exception as e:
+        db.session.rollback()
+        print(f"Scan {barcode} ({modus}) Fehler: {e}", flush=True)
+        erg = _scan_ergebnis(barcode, modus, "fehler", "Interner Fehler – siehe Log der App.")
+    quelle = daten.get("quelle")
+    if isinstance(quelle, str) and quelle.strip():
+        erg["quelle"] = quelle.strip()[:100]  # z. B. welcher Scanner – für die Rückmeldung am richtigen Gerät
+    print(f"Scan {barcode} ({modus}): {erg['status']} – {erg['meldung']}", flush=True)
+    SCAN_STATUS["letzter"] = {"zeit": datetime.now().strftime("%d.%m. %H:%M"), "modus": modus,
+                              "status": erg["status"], "meldung": erg["meldung"]}
+    ha_event_feuern(SCAN_ERGEBNIS_EVENT, erg)
+    return erg
+
+def _scan_ws_verbinden(token, url):
+    """Websocket zu HA öffnen, anmelden und vorrat_scan abonnieren. Gibt die Verbindung zurück."""
+    import websocket  # websocket-client
+    ws = websocket.create_connection(url, timeout=10)
+    try:
+        erste = json.loads(ws.recv())
+        if erste.get("type") == "auth_required":
+            ws.send(json.dumps({"type": "auth", "access_token": token}))
+            auth = json.loads(ws.recv())
+            if auth.get("type") != "auth_ok":
+                raise RuntimeError(f"Anmeldung fehlgeschlagen: {auth.get('type')}")
+        ws.send(json.dumps({"id": 1, "type": "subscribe_events", "event_type": SCAN_EVENT}))
+        antwort = json.loads(ws.recv())
+        if not antwort.get("success"):
+            raise RuntimeError(f"Abonnieren fehlgeschlagen: {antwort}")
+        return ws
+    except Exception:
+        ws.close()
+        raise
+
+def _scan_listener_schleife(token, url="ws://supervisor/core/websocket", stopp=None):
+    """Hält die Websocket-Verbindung offen und verbindet nach HA-Neustarts von selbst neu.
+    Hängt die Verbindung (keine Antwort auf ping), wird ebenfalls neu verbunden."""
+    import websocket
+    pause = 5
+    while not (stopp and stopp.is_set()):
+        ws = None
+        try:
+            ws = _scan_ws_verbinden(token, url)
+            SCAN_STATUS["verbunden"] = True
+            pause = 5
+            print(f"Scan-Event: lausche auf {SCAN_EVENT}", flush=True)
+            ws.settimeout(30)
+            naechste_id, offener_ping = 2, False
+            while not (stopp and stopp.is_set()):
+                try:
+                    nachricht = json.loads(ws.recv())
+                except websocket.WebSocketTimeoutException:
+                    if offener_ping:
+                        raise RuntimeError("keine Antwort auf ping")
+                    ws.send(json.dumps({"id": naechste_id, "type": "ping"}))
+                    naechste_id, offener_ping = naechste_id + 1, True
+                    continue
+                offener_ping = False
+                if nachricht.get("type") == "event":
+                    daten = (nachricht.get("event") or {}).get("data") or {}
+                    with app.app_context():
+                        scan_event_annehmen(daten)
+        except Exception as e:
+            if not (stopp and stopp.is_set()):
+                print(f"Scan-Event: Verbindung zu Home Assistant weg ({e}) – neuer Versuch in {pause} s", flush=True)
+        finally:
+            SCAN_STATUS["verbunden"] = False
+            if ws:
+                try: ws.close()
+                except Exception: pass
+        if stopp:
+            stopp.wait(pause)
+        else:
+            time.sleep(pause)
+        pause = min(pause * 2, 60)
+
+def scan_listener_starten():
+    """Startet das Lauschen auf vorrat_scan (nur innerhalb von Home Assistant)."""
+    token = os.environ.get("SUPERVISOR_TOKEN", "")
+    if not token:
+        return None
+    t = threading.Thread(target=_scan_listener_schleife, args=(token,), daemon=True, name="scan-listener")
+    t.start()
+    return t
+
 def ha_sensoren_aktualisieren():
     """Schreibt Vorrats-Statistiken als Sensoren in Home Assistant."""
     import threading, time
@@ -5043,6 +5339,8 @@ def db_migrieren():
             ("kalender_entity", "VARCHAR(100) DEFAULT ''"),
             ("timer_notify", "VARCHAR(100) DEFAULT ''"),
             ("timer_text", "VARCHAR(200) DEFAULT ''"),
+            ("mindest_auto_liste", "BOOLEAN DEFAULT 0"),
+            ("scan_liste_id", "INTEGER"),
         ]:
             if tabelle_existiert("einstellungen") and not spalte_existiert("einstellungen", spalte):
                 cur.execute(f"ALTER TABLE einstellungen ADD COLUMN {spalte} {typ}")
@@ -5160,6 +5458,7 @@ if __name__ == "__main__":
     with app.app_context():
         db.engine.dispose()
     ha_sensoren_aktualisieren()
+    scan_listener_starten()
     # threaded=True: mehrere Anfragen gleichzeitig – sonst blockiert ein langsamer
     # Request (z.B. HA-Kalender-Aufruf) das ganze Add-on → 503 bei anderen Seiten
     app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
