@@ -5649,6 +5649,9 @@ def ha_sensoren_aktualisieren():
 
     if not SUPERVISOR_TOKEN:
         return  # Nicht in HA-Umgebung
+    if os.environ.get("VORRAT_KEINE_SENSOREN"):
+        print("Sensoren aus (VORRAT_KEINE_SENSOREN) – sensor.vorrat_* werden nicht gesetzt", flush=True)
+        return
 
     def sensor_setzen(entity_id, state, attributes=None):
         try:
