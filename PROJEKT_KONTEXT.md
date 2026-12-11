@@ -95,7 +95,8 @@ Einstellungen: id, sprache, waehrung, theme (light|dark|ha|glas – THEMES), far
                timer_notify (notify-Dienst, "" = keiner), timer_text (Vorlage, "" = Standard),
                mindest_auto_liste (Bool) – unter Mindestmenge beim Ausbuchen automatisch auf die Liste,
                scan_liste_id (None = älteste Liste) – Ziel-Liste für Scans und automatische Einträge,
-               ha_todo_entity ("" = aus), ha_todo_liste_id (None = wie scan_liste_id), ha_todo_einbuchen (Bool)
+               ha_todo_entity ("" = aus), ha_todo_liste_id (None = wie scan_liste_id), ha_todo_einbuchen (Bool),
+               ki_task_entity (ai_task.* für den Foto-Import, "" = bevorzugter KI-Dienst von HA)
 
 HaTodoZuordnung: id, eintrag_id (UNIQUE, Einkaufsliste.id), uid (HA-To-do-uid), erledigt_stand, text_stand –
                zuletzt abgeglichener Stand für den 3-Wege-Vergleich (#7)
@@ -330,6 +331,13 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
   „⚡ Auto“, Scan „aus“ und ➖ (nachkauf_pruefen() prüft die Einstellung mindest_auto_liste), gerechnet
   wie unter_mindest_gruppen() über alle MHD-Zeilen (gruppe_zeilen()/gruppe_bestand());
   Ziel-Liste über standard_einkaufsliste(scan_liste_id).
+- Foto-Import per KI (POST /rezept/foto-import, Karte auf der Import-Seite nur wenn ha_ki_dienste() etwas
+  findet = ai_task.* mit supported_features GENERATE_DATA|SUPPORT_ATTACHMENTS): Browser verkleinert auf
+  2000 px/JPEG, Reihenfolge per ↑/↓; Server prüft Anzahl (5), Größe (4 MB) und Typ (Magic Bytes).
+  ai_task braucht media-source-IDs → Fotos per /api/media_source/local_source/upload in die lokale
+  Medienablage, EIN generate_data-Aufruf (?return_response) mit allen Fotos, danach im finally per
+  Websocket media_source/local_source/remove löschen. Antwort → rezept_aus_text() → dieselbe Vorschau
+  (quelle "foto"). KI_KEIN_REZEPT als Antwort = klare Meldung statt leerer Vorschau.
 - PDF-Import mit Spalten-Erkennung (Kaufland-Format, seit 2.0.4 auch ausgedruckte Rezeptseiten, PR #10 von
   redfox1921): pdf_spalten_grenze() sucht die echte Lücke, pdf_seitenrand() erkennt Kopf-/Fußzeilen nur am
   Seitenrand, zutat_parsen() zerlegt in Menge/Einheit/Name; Zutatenzeile als Include _zutat_zeile.html

@@ -35,6 +35,14 @@
 - „Alle buchen“: Mehrere erledigte Einträge mit demselben neuen Namen legen nur noch ein Produkt an statt mehrere
 - „Zur Einkaufsliste“ (🛒) in der Übersicht: Enthielt der Ingress-Pfad von Home Assistant eine 0, landete der Eintrag nicht auf der gewählten Liste – jetzt wird gezielt nur die Listen-Nummer in der Adresse ersetzt
 
+### 📷 Rezept aus Fotos (KI)
+- Neue Import-Möglichkeit „📷 Rezept aus Fotos“: Kochbuchseite, handgeschriebener Zettel oder Screenshot direkt fotografieren oder aus der Galerie wählen
+- Bis zu 5 Fotos pro Rezept (z. B. ein Rezept über zwei Seiten), Reihenfolge per ↑/↓ änderbar; alle Fotos gehen in einem Aufruf und in dieser Reihenfolge an die KI
+- Die Texterkennung übernimmt der KI-Dienst, der in Home Assistant eingerichtet ist (AI Task) – kein zusätzliches OCR-Paket im Add-on. Ohne passenden KI-Dienst bleibt die Funktion ausgeblendet
+- Das Ergebnis läuft durch dieselbe Auswertung wie der Text-Import und landet in derselben Vorschau zum Prüfen. Erkennt die KI kein Rezept, gibt es eine klare Meldung statt eines leeren Rezepts
+- Fotos werden schon im Browser auf ca. 2000 px verkleinert und nach dem Lesen sofort wieder aus Home Assistant gelöscht; ein Hinweis zeigt, dass sie an den KI-Dienst gehen
+- In den Einstellungen lässt sich der KI-Dienst wählen (Liste aus der eigenen HA), sonst nimmt Home Assistant den bevorzugten
+
 ## 2.0.4
 
 ### 📷 Scan-Knopf an der Suche
