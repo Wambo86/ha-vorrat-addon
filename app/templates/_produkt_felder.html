@@ -101,8 +101,17 @@
     <label>Barcode (EAN)
       <span style="font-size:0.75rem; color:var(--muted); font-weight:400;">(optional)</span>
     </label>
-    <input type="text" name="barcode" id="f-barcode" inputmode="numeric" autocomplete="off" maxlength="50"
-      value="{{ produkt.barcode if produkt and produkt.barcode else '' }}" placeholder="z. B. 4006040000000">
+    <div style="display:flex; gap:8px;">
+      <input type="text" name="barcode" id="f-barcode" inputmode="numeric" autocomplete="off" maxlength="50"
+        style="flex:1; min-width:0;"
+        value="{{ produkt.barcode if produkt and produkt.barcode else '' }}" placeholder="z. B. 4006040000000">
+      {% if produkt %}
+      {# Nur auf der Produktseite – „Neues Produkt“ hat oben schon seinen eigenen Scan #}
+      <button type="button" class="btn btn-ghost" id="barcode-scan" style="flex:none; padding:8px 13px;"
+              title="Barcode scannen" aria-label="Barcode scannen">📷</button>
+      {% endif %}
+    </div>
+    {% if produkt %}{% include "_scanner.html" %}{% endif %}
     <span style="font-size:0.72rem; color:var(--muted);">Damit findet ein Scan oder die Suche in der Übersicht das Produkt.</span>
   </div>
 
@@ -231,4 +240,19 @@ function inhaltUmschalten() {
   if (lab) lab.textContent = e || 'Stück';
 }
 document.addEventListener('DOMContentLoaded', inhaltUmschalten);
+{% if produkt %}
+
+// 📷 am Barcode-Feld (Produktseite): scannen statt abtippen – gespeichert wird wie alles andere mit dem Formular
+(function () {
+  var knopf = document.getElementById('barcode-scan');
+  var feld = document.getElementById('f-barcode');
+  if (!knopf || !feld || typeof barcodeScanner !== 'function') return;
+  var scanner = barcodeScanner(function (code) {
+    feld.value = code;
+    scanner.status('✔ Barcode ' + code + ' eingetragen – zum Übernehmen „💾 Speichern“ drücken.');
+  }, function () { feld.focus(); });
+  if (scanner.nurFoto) { knopf.textContent = '📸'; knopf.title = 'Barcode fotografieren'; }
+  knopf.onclick = scanner.starten;
+})();
+{% endif %}
 </script>
