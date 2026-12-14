@@ -171,6 +171,9 @@
     <div id="scan-box" style="width:100%;">
       {% include "_scanner.html" %}
       <div id="scan-treffer" style="display:none; margin-top:8px; gap:8px; flex-wrap:wrap; align-items:center;"></div>
+      <!-- Unbekannter Barcode: einem vorhandenen Produkt zuordnen (z. B. andere Marke) -->
+      <div id="scan-auswahl" style="display:none; margin-top:10px; padding:10px; border:1px solid var(--border); border-radius:10px;"></div>
+      <script src="{{ url_for('static', filename='zuordnen.js') }}"></script>
     </div>
 
     <!-- Kategorie-Chips -->
@@ -592,6 +595,8 @@ document.getElementById('produkt-suche').addEventListener('keydown', function(e)
 // ── Scan-Knopf an der Suche: Barcode im ganzen Vorrat suchen (auch außerhalb des Filters) ──
 var VORRAT_URL = {{ url_for('api_barcode_vorrat', code='CODE')|tojson }};
 var NEU_URL = {{ url_for('produkt_neu', barcode='CODE')|tojson }};
+var AUSWAHL_URL = {{ url_for('api_produkte_auswahl')|tojson }};
+var ZUORDNEN_URL = {{ url_for('api_barcode_zuordnen', code='CODE')|tojson }};
 var suchNr = 0;   // nur die neueste Abfrage zählt
 var scanner = barcodeScanner(codeSuchen, function () { document.getElementById('produkt-suche').focus(); });
 document.getElementById('scan-start').onclick = function () { trefferLeeren(); scanner.starten(); };
@@ -599,9 +604,11 @@ document.getElementById('scan-start').onclick = function () { trefferLeeren(); s
 document.getElementById('produkt-suche').addEventListener('input', function () { trefferLeeren(); scanner.status(''); });
 
 function trefferLeeren() {
-  var box = document.getElementById('scan-treffer');
-  box.textContent = '';
-  box.style.display = 'none';
+  ['scan-treffer', 'scan-auswahl'].forEach(function (id) {
+    var box = document.getElementById(id);
+    box.textContent = '';
+    box.style.display = 'none';
+  });
 }
 function trefferKnopf(text, url, klasse) {
   var a = document.createElement('a');
@@ -609,6 +616,34 @@ function trefferKnopf(text, url, klasse) {
   var box = document.getElementById('scan-treffer');
   box.appendChild(a);
   box.style.display = 'flex';
+  return a;
+}
+
+// Unbekannter Barcode → vorhandenes Produkt wählen, Barcode dort eintragen, Produkt öffnen
+function zuordnenAnbieten(code) {
+  var knopf = trefferKnopf('🔗 Vorhandenem Produkt zuordnen', '#', 'btn-ghost');
+  knopf.onclick = function (e) {
+    e.preventDefault();
+    var box = document.getElementById('scan-auswahl');
+    if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+    produktAuswahl(box, {
+      url: AUSWAHL_URL,
+      titel: 'Zu welchem Produkt gehört der Barcode ' + code + '? (z. B. eine andere Marke)',
+      onWahl: async function (p, k) {
+        k.disabled = true;
+        scanner.status('Trage den Barcode bei „' + p.name + '“ ein …');
+        try {
+          var j = await barcodeZuordnen(ZUORDNEN_URL.replace('/CODE/', '/' + code + '/'), p.id, true);
+          if (!j) { scanner.status(''); k.disabled = false; return; }
+          scanner.status('✔ ' + j.text + ' Wird geöffnet …');
+          location.href = j.url;
+        } catch (err) {
+          scanner.status('Zuordnen fehlgeschlagen: ' + (err && err.message ? err.message : err), true);
+          k.disabled = false;
+        }
+      }
+    });
+  };
 }
 
 async function codeSuchen(code) {
@@ -630,9 +665,10 @@ async function codeSuchen(code) {
                      (t.lagerort ? ' · 📍 ' + t.lagerort : ''), t.url, 'btn-ghost');
       });
     } else {
-      scanner.status('Barcode ' + d.code + ' ist noch bei keinem Produkt eingetragen. Gibt es das Produkt schon, ' +
-                     'trag den Barcode auf der Produktseite ein.');
+      scanner.status('Barcode ' + d.code + ' ist noch bei keinem Produkt eingetragen. Gibt es das Produkt schon ' +
+                     '(z. B. eine andere Marke), ordne ihn zu – sonst lege es neu an.');
       trefferKnopf('➕ Neu anlegen', NEU_URL.replace('CODE', d.code), 'btn-primary');
+      zuordnenAnbieten(d.code);
     }
   } catch (e) {
     if (nr === suchNr) scanner.status('Suche fehlgeschlagen: ' + (e && e.message ? e.message : e), true);

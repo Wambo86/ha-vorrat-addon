@@ -18,6 +18,12 @@
     </div>
     {% include "_scanner.html" %}
     <div id="scan-vorhanden" style="display:none; margin-top:8px;"></div>
+    <!-- Neuer Barcode, aber das Produkt gibt es schon (z. B. andere Marke): zuordnen statt neu anlegen -->
+    <div id="scan-zuordnen" style="display:none; margin-top:8px;">
+      <button type="button" class="btn btn-ghost btn-sm" id="scan-zuordnen-start">🔗 Schon im Vorrat (z. B. andere Marke)? Vorhandenem Produkt zuordnen</button>
+      <div id="scan-zuordnen-box" style="display:none; margin-top:8px; padding:10px; border:1px solid var(--border); border-radius:10px;"></div>
+    </div>
+    <script src="{{ url_for('static', filename='zuordnen.js') }}"></script>
   </div>
 
   <!-- Nur zum Anlegen – bearbeitet wird auf der Produktseite (Klick auf den Namen) -->
@@ -42,6 +48,9 @@
   var API_URL = {{ url_for('api_barcode', code='CODE')|tojson }};
   var ZUBUCHEN_URL = {{ url_for('api_barcode_zubuchen', id=0)|tojson }};
   var START_CODE = {{ barcode_vorwahl|tojson }};   // vom Scan-Knopf der Übersicht (unbekannter Barcode)
+  var AUSWAHL_URL = {{ url_for('api_produkte_auswahl')|tojson }};
+  var ZUORDNEN_URL = {{ url_for('api_barcode_zuordnen', code='CODE')|tojson }};
+  var zuordnenCode = '', zuordnenVorschlag = '';
 
   var $ = function (id) { return document.getElementById(id); };
   var abfrageNr = 0;   // veraltete async-Ergebnisse erkennen
@@ -103,6 +112,7 @@
     var nr = ++abfrageNr;       // nur die neueste Abfrage darf das Formular füllen
     code = (code || '').replace(/\D/g, '');
     $('scan-vorhanden').style.display = 'none';
+    zuordnenVerbergen();
     if (code.length < 6) { status('Bitte einen gültigen Barcode eingeben.', true); return; }
     scanZuruecksetzen();
     status('Suche ' + code + ' …');
@@ -179,6 +189,7 @@
       }
 
       $('f-barcode').value = d.code;
+      zuordnenZeigen(d.code, d.off ? d.off.name : '');
       if (!d.off) {
         status((d.fehler || 'Nicht gefunden.') + ' Name bitte von Hand eintragen – der Barcode wird mitgespeichert.', true);
         return;
@@ -205,6 +216,41 @@
       status('Abfrage fehlgeschlagen: ' + (e && e.message ? e.message : e), true);
     }
   }
+
+  // ── Unbekannten Barcode einem vorhandenen Produkt zuordnen → danach wie ein bekannter Scan zubuchen ──
+  function zuordnenVerbergen() {
+    zuordnenCode = '';
+    $('scan-zuordnen').style.display = 'none';
+    $('scan-zuordnen-box').style.display = 'none';
+    $('scan-zuordnen-box').textContent = '';
+  }
+  function zuordnenZeigen(code, vorschlag) {
+    zuordnenCode = code; zuordnenVorschlag = vorschlag || '';
+    $('scan-zuordnen').style.display = '';
+  }
+  $('scan-zuordnen-start').onclick = function () {
+    var box = $('scan-zuordnen-box'), code = zuordnenCode;
+    if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+    produktAuswahl(box, {
+      url: AUSWAHL_URL,
+      titel: 'Zu welchem Produkt gehört der Barcode ' + code + '?',
+      vorschlag: zuordnenVorschlag,
+      onWahl: async function (p, k) {
+        k.disabled = true;
+        status('Trage den Barcode bei „' + p.name + '“ ein …');
+        try {
+          var j = await barcodeZuordnen(ZUORDNEN_URL.replace('/CODE/', '/' + code + '/'), p.id, false);
+          if (!j) { status(''); k.disabled = false; return; }
+          // Jetzt ist der Barcode bekannt: Nachschlagen zeigt „Schon im Vorrat“ mit Zubuchen
+          await nachschlagen(code);
+          status('✔ ' + j.text + ' Jetzt die Menge zubuchen.');
+        } catch (e) {
+          status('Zuordnen fehlgeschlagen: ' + (e && e.message ? e.message : e), true);
+          k.disabled = false;
+        }
+      }
+    });
+  };
 
   if (scanner.nurFoto) $('scan-start').textContent = '📸 Barcode fotografieren';
   document.querySelector('[name="einheit"]').addEventListener('change', mengeAusScan);

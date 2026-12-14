@@ -2541,6 +2541,55 @@ def api_barcode_zubuchen(id):
                     "einheit": ziel.einheit, "neue_zeile": neue_zeile,
                     "mhd": ziel.mhd.strftime("%d.%m.%Y") if ziel.mhd else ""})
 
+def produkte_auswahl():
+    """Auswahl „Vorhandenem Produkt zuordnen“ (Scan, Einkaufsliste): ein Eintrag je Produkt – Name + Einheit,
+    über alle MHD-Zeilen und Lagerorte. Vertreter ist die älteste frische Zeile (nicht eingefroren/eingekocht,
+    nicht im Gefrierfach): Dorthin bucht die Einkaufsliste eine frisch gekaufte Packung."""
+    konserviert, frost = konserv_art(), frost_lagerorte()
+    gruppen = {}
+    for p in Produkt.query.order_by(Produkt.id).all():
+        gruppen.setdefault(_gruppen_schluessel(p), []).append(p)
+    auswahl = []
+    for zeilen in gruppen.values():
+        p = min(zeilen, key=lambda q: (q.id in konserviert or bool(q.lagerort and q.lagerort in frost), q.id))
+        menge = round(sum(q.menge or 0 for q in zeilen), 3)
+        auswahl.append({"id": p.id, "name": p.name, "einheit": p.einheit or "", "lagerort": p.lagerort or "",
+                        "menge_text": zahl_de(menge, 3),
+                        "barcode": next((q.barcode for q in zeilen if q.barcode), "")})
+    auswahl.sort(key=lambda a: (_norm_text(a["name"]), a["einheit"]))
+    return auswahl
+
+@app.route("/api/produkte/auswahl")
+def api_produkte_auswahl():
+    return jsonify({"produkte": produkte_auswahl()})
+
+@app.route("/api/barcode/<code>/zuordnen", methods=["POST"])
+def api_barcode_zuordnen(code):
+    """Unbekannten Barcode einem vorhandenen Produkt zuordnen (z. B. eine andere Marke), statt ein neues
+    anzulegen. Gilt für alle Zeilen des Produkts (MHD, Lagerorte). Pro Produkt gibt es einen Barcode: Einen
+    anderen überschreibt nur ersetzen=1 – sonst 409 mit der Rückfrage. melden=1: Meldung für die nächste Seite."""
+    code = re.sub(r"\D", "", code or "")
+    if not (6 <= len(code) <= 14):
+        return jsonify({"fehler": "Ungültiger Barcode."}), 400
+    pid = request.form.get("produkt_id", type=int)
+    p = Produkt.query.get(pid) if pid else None
+    if not p:
+        return jsonify({"fehler": "Produkt nicht gefunden – bitte die Seite neu laden."}), 404
+    zeilen = [q for q in Produkt.query.all() if _gruppen_schluessel(q) == _gruppen_schluessel(p)]
+    varianten = barcode_varianten(code)
+    alt = sorted({q.barcode for q in zeilen if q.barcode and q.barcode not in varianten})
+    if alt and not request.form.get("ersetzen"):
+        return jsonify({"frage": f"„{p.name}“ hat schon den Barcode {', '.join(alt)}. Durch {code} ersetzen? "
+                                 "Ein Scan des alten Barcodes findet das Produkt dann nicht mehr."}), 409
+    for q in zeilen:
+        q.barcode = code
+    db.session.commit()
+    text = f"Barcode {code} ist jetzt bei „{p.name}“ eingetragen."
+    if request.form.get("melden"):
+        flash(text, "success")
+        barcode_doppelt_hinweis(p)
+    return jsonify({"id": p.id, "name": p.name, "text": text, "url": url_for("produkt_detail", id=p.id)})
+
 @app.route("/produkt/<int:id>/off-suche", methods=["POST"])
 def produkt_off_suche(id):
     Produkt.query.get_or_404(id)
@@ -2749,6 +2798,13 @@ def einkauf_liste(liste_id):
     unter_mindest = unter_mindest_gruppen(Produkt.query.all())
     offene = Einkaufsliste.query.filter_by(liste_id=liste_id, erledigt=False).order_by(Einkaufsliste.position, Einkaufsliste.hinzugefuegt).all()
     erledigte = Einkaufsliste.query.filter_by(liste_id=liste_id, erledigt=True).all()
+    # Wohin würde gebucht? e.produkt = None → beim Einbuchen entstünde „Nicht zugeordnet“ (Zuordnen anbieten);
+    # e.produkt_anders = verknüpftes Produkt heißt anders als der Eintrag (anzeigen, damit es keine Überraschung gibt)
+    produkte = Produkt.query.all()
+    for e in offene + erledigte:
+        e.produkt = None if e.in_bestand else produkt_fuer_eintrag(e, produkte)
+        e.produkt_anders = bool(e.produkt) and (_einkauf_name_schluessel(e.produkt.name) != _einkauf_name_schluessel(e.name)
+                                                or (e.produkt.einheit or "") != (e.einheit or ""))
     gesamtpreis = sum(i.gesamtpreis or 0 for i in offene + erledigte)
     einkauf_count = Einkaufsliste.query.filter_by(erledigt=False).count()
     return render_template("einkauf.html",
@@ -2818,15 +2874,40 @@ def einkauf_erledigt(id):
         try:
             e.einzelpreis = float(preis_str.replace(",", "."))
         except: pass
-    # Optional: in Bestand buchen
-    if request.form.get("in_bestand"):
-        _, neu = eintrag_in_bestand(e)
+    # Optional: in Bestand buchen (nicht doppelt, z. B. bei Doppelklick)
+    if request.form.get("in_bestand") and not e.in_bestand:
+        eintrag_produkt_aus_formular(e)
+        p, neu = eintrag_in_bestand(e)
         if neu:
             flash(f"'{e.name}' neu im Vorrat angelegt (Nicht zugeordnet) – bitte Kategorie ergänzen.", "info")
         else:
-            flash(f"'{e.name}' erledigt – Bestand um {e.menge} {e.einheit} erhöht.", "success")
+            flash(f"'{e.name}' erledigt – Bestand{_buchungsziel(e, p)} um {e.menge} {e.einheit} erhöht.", "success")
     db.session.commit()
     return redirect(url_for("einkauf_liste", liste_id=liste_id))
+
+def eintrag_produkt_aus_formular(e):
+    """„Vorhandenem Produkt zuordnen“ beim Einbuchen: gewähltes Produkt (Formularfeld produkt_id) am Eintrag
+    merken – nur ein existierendes. Ohne Auswahl bleibt alles wie es ist."""
+    pid = request.form.get("produkt_id", type=int)
+    if pid and Produkt.query.get(pid):
+        e.produkt_id = pid
+
+def _buchungsziel(e, p):
+    """„ von „Milch 3,5 %““ für die Meldung, wenn das Produkt anders heißt als der Listeneintrag."""
+    return f" von „{p.name}“" if _einkauf_name_schluessel(p.name) != _einkauf_name_schluessel(e.name) else ""
+
+@app.route("/einkauf/item/<int:id>/zuordnen", methods=["POST"])
+def einkauf_zuordnen(id):
+    """Listeneintrag einem vorhandenen Produkt zuordnen – beim Einbuchen wird dann dorthin gebucht
+    statt ein neues Produkt „Nicht zugeordnet“ anzulegen."""
+    e = Einkaufsliste.query.get_or_404(id)
+    pid = request.form.get("produkt_id", type=int)
+    p = Produkt.query.get(pid) if pid else None
+    if p:
+        e.produkt_id = p.id
+        db.session.commit()
+        flash(f"'{e.name}' wird beim Einbuchen zu „{p.name}“ gebucht.", "success")
+    return redirect(url_for("einkauf_liste", liste_id=e.liste_id))
 
 @app.route("/einkauf/item/<int:id>/rueckgaengig", methods=["POST"])
 def einkauf_rueckgaengig(id):
@@ -2840,11 +2921,12 @@ def einkauf_rueckgaengig(id):
 def einkauf_bestand_nachbuchen(id):
     e = Einkaufsliste.query.get_or_404(id)
     if not e.in_bestand:
-        _, neu = eintrag_in_bestand(e)
+        eintrag_produkt_aus_formular(e)
+        p, neu = eintrag_in_bestand(e)
         if neu:
             flash(f"'{e.name}' neu im Vorrat angelegt (Nicht zugeordnet).", "info")
         else:
-            flash(f"'{e.name}' nachgebucht – Bestand um {e.menge} {e.einheit} erhöht.", "success")
+            flash(f"'{e.name}' nachgebucht – Bestand{_buchungsziel(e, p)} um {e.menge} {e.einheit} erhöht.", "success")
         db.session.commit()
     return redirect(url_for("einkauf_liste", liste_id=e.liste_id))
 

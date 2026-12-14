@@ -13,6 +13,25 @@
 
 {% block content %}
 
+{# Wohin wird gebucht? Ohne passendes Produkt entstünde „Nicht zugeordnet“ → zuordnen anbieten;
+   heißt das verknüpfte Produkt anders, zeigen wir es an (e.produkt / e.produkt_anders aus einkauf_liste()) #}
+{% macro zuordnung(e) %}
+  {% if not e.in_bestand %}
+    {% if not e.produkt %}
+    <button type="button" class="zuordnen-link" data-zuordnen="{{ e.id }}" data-name="{{ e.name }}"
+            title="Beim Einbuchen würde ein neues Produkt „Nicht zugeordnet“ angelegt">🆕 kein passendes Produkt · 🔗 zuordnen</button>
+    {% elif e.produkt_anders %}
+    <button type="button" class="zuordnen-link" data-zuordnen="{{ e.id }}" data-name="{{ e.name }}"
+            title="Wird beim Einbuchen zu diesem Produkt gebucht">📦 → {{ e.produkt.name }} ({{ e.produkt.einheit }}) · 🔗 ändern</button>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+<!-- Listeneintrag einem Produkt zuordnen (ohne zu buchen) – Ziel-URL setzt das Skript -->
+<form method="post" id="zuordnen-form" action="{{ url_for('einkauf_zuordnen', id=0) }}" style="display:none;">
+  <input type="hidden" name="produkt_id" value="">
+</form>
+
 <!-- Listen-Tabs -->
 {% if alle_listen|length > 1 %}
 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
@@ -104,7 +123,10 @@
       <!-- Zeile 1: Handle + Name + Aktionen -->
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
         <span class="drag-handle">⠿</span>
-        <div style="flex:1; font-weight:600; font-size:0.92rem;">{{ e.name }}</div>
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:600; font-size:0.92rem;">{{ e.name }}</div>
+          {{ zuordnung(e) }}
+        </div>
         <form method="post" action="{{ url_for('einkauf_erledigt', id=e.id) }}" style="display:inline;">
           <input type="hidden" name="einzelpreis" value="{{ e.einzelpreis or '' }}">
           <button type="submit" class="btn btn-success btn-sm" title="Erledigt">✅</button>
@@ -112,7 +134,9 @@
         <form method="post" action="{{ url_for('einkauf_erledigt', id=e.id) }}" style="display:inline;">
           <input type="hidden" name="einzelpreis" value="{{ e.einzelpreis or '' }}">
           <input type="hidden" name="in_bestand" value="1">
-          <button type="submit" class="btn btn-primary btn-sm" title="Erledigt & Vorrat">✅📦</button>
+          <input type="hidden" name="produkt_id" value="">
+          <button type="submit" class="btn btn-primary btn-sm" title="Erledigt & Vorrat"
+                  {% if not e.produkt %}data-zuordnen="{{ e.id }}" data-name="{{ e.name }}" data-buchen="1"{% endif %}>✅📦</button>
         </form>
         <form method="post" action="{{ url_for('einkauf_loeschen', id=e.id) }}" style="display:inline;">
           <button type="submit" class="btn btn-ghost btn-sm">🗑️</button>
@@ -138,6 +162,7 @@
         <button type="submit" class="btn btn-ghost btn-sm" style="padding:5px 8px;">💾</button>
       </form>
 
+      <div class="zuordnen-box" id="zb-{{ e.id }}" style="display:none;"></div>
     </div>
     {% endfor %}
   </div>
@@ -167,7 +192,9 @@
     <div style="display:flex; gap:8px;">
       {% set nicht_gebucht = erledigte|selectattr("in_bestand","equalto",false)|list %}
       {% if nicht_gebucht %}
-      <form method="post" action="{{ url_for('einkauf_alle_buchen', liste_id=liste.id) }}">
+      {% set ohne_produkt = nicht_gebucht|rejectattr("produkt")|map(attribute="name")|list %}
+      <form method="post" action="{{ url_for('einkauf_alle_buchen', liste_id=liste.id) }}" id="alle-buchen"
+            {% if ohne_produkt %}data-ohne="{{ ohne_produkt|join(', ') }}"{% endif %}>
         <button type="submit" class="btn btn-primary btn-sm">📦 Alle buchen ({{ nicht_gebucht|length }})</button>
       </form>
       {% endif %}
@@ -180,7 +207,7 @@
   {% for e in erledigte %}
   <div style="display:flex; align-items:center; gap:8px; padding:9px 6px;
               border-bottom:1px solid var(--border); opacity:0.65;">
-    <div style="flex:1;">
+    <div style="flex:1; min-width:0;">
       <s style="font-size:0.88rem;">{{ e.name }}</s>
       <span style="color:var(--muted); font-size:0.78rem; margin-left:6px;">
         {{ e.menge|int if e.menge == e.menge|int else e.menge }} {{ e.einheit }}
@@ -192,10 +219,13 @@
       {% if e.in_bestand %}
         <span style="font-size:0.72rem; background:#d1fae5; color:#065f46; padding:1px 6px; border-radius:99px; margin-left:4px;">📦</span>
       {% endif %}
+      {{ zuordnung(e) }}
     </div>
     {% if not e.in_bestand %}
     <form method="post" action="{{ url_for('einkauf_bestand_nachbuchen', id=e.id) }}" style="display:inline;">
-      <button type="submit" class="btn btn-ghost btn-sm">📦</button>
+      <input type="hidden" name="produkt_id" value="">
+      <button type="submit" class="btn btn-ghost btn-sm" title="In den Vorrat buchen"
+              {% if not e.produkt %}data-zuordnen="{{ e.id }}" data-name="{{ e.name }}" data-buchen="1"{% endif %}>📦</button>
     </form>
     {% endif %}
     <form method="post" action="{{ url_for('einkauf_rueckgaengig', id=e.id) }}" style="display:inline;">
@@ -205,6 +235,7 @@
       <button type="submit" class="btn btn-ghost btn-sm">🗑️</button>
     </form>
   </div>
+  {% if not e.in_bestand %}<div class="zuordnen-box" id="zb-{{ e.id }}" style="display:none;"></div>{% endif %}
   {% endfor %}
 
   <!-- Gesamtsumme -->
@@ -216,9 +247,52 @@
 {% endif %}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+<script src="{{ url_for('static', filename='zuordnen.js') }}"></script>
 <script>
 const SORT_URL = "{{ url_for('einkauf_sortieren', liste_id=liste.id) }}";
 const SYMBOL = "{{ waehrung_symbol if waehrung_symbol is defined else '€' }}";
+
+// ── Vorhandenem Produkt zuordnen: statt beim Einbuchen „Nicht zugeordnet“ neu anzulegen ──
+const AUSWAHL_URL = {{ url_for('api_produkte_auswahl')|tojson }};
+const ZUORDNEN_URL = {{ url_for('einkauf_zuordnen', id=0)|tojson }};
+
+// buchForm = Formular von ✅📦 bzw. 📦: Auswahl bucht gleich ein; sonst nur zuordnen
+function zuordnenOeffnen(id, name, buchForm) {
+  const box = document.getElementById('zb-' + id);
+  const modus = buchForm ? 'buchen' : 'zuordnen';
+  if (box.style.display !== 'none' && box.dataset.modus === modus) { box.style.display = 'none'; return; }
+  box.dataset.modus = modus;
+  const extra = [];
+  if (buchForm) extra.push({ text: '➕ Als neues Produkt anlegen', onclick: function () { this.disabled = true; buchForm.submit(); } });
+  extra.push({ text: 'Abbrechen', onclick: function () { box.style.display = 'none'; } });
+  produktAuswahl(box, {
+    url: AUSWAHL_URL, vorschlag: name, extra: extra,
+    titel: buchForm ? '„' + name + '“ passt zu keinem Produkt im Vorrat genau – wohin buchen?'
+                    : 'Zu welchem Produkt gehört „' + name + '“?',
+    onWahl: function (p, knopf) {
+      knopf.disabled = true;
+      const f = buchForm || document.getElementById('zuordnen-form');
+      if (!buchForm) f.action = ZUORDNEN_URL.replace('/0/', '/' + id + '/');
+      f.querySelector('[name="produkt_id"]').value = p.id;
+      f.submit();
+    }
+  });
+}
+document.addEventListener('click', function (ev) {
+  const knopf = ev.target.closest('[data-zuordnen]');
+  if (!knopf) return;
+  ev.preventDefault();
+  zuordnenOeffnen(knopf.dataset.zuordnen, knopf.dataset.name, knopf.dataset.buchen ? knopf.form : null);
+});
+// „Alle buchen“: warnen, wenn dabei neue Produkte „Nicht zugeordnet“ entstünden
+const alleBuchen = document.getElementById('alle-buchen');
+if (alleBuchen && alleBuchen.dataset.ohne) {
+  alleBuchen.addEventListener('submit', function (ev) {
+    if (!confirm('Zu keinem Produkt im Vorrat passen: ' + alleBuchen.dataset.ohne + '.\n' +
+                 'Sie werden als neue Produkte („Nicht zugeordnet“) angelegt.\n\n' +
+                 'OK = trotzdem alle buchen · Abbrechen = vorher mit 🔗 zuordnen')) ev.preventDefault();
+  });
+}
 
 document.addEventListener("DOMContentLoaded", function() {
   const container = document.getElementById('sortable-liste');
@@ -289,6 +363,10 @@ function sortieren(art) {
 .sortable-ghost { opacity:0.4; background:#e0f2fe !important; border-radius:8px; }
 .drag-handle { cursor:grab; color:var(--muted); font-size:1.1rem; user-select:none; }
 .drag-handle:active { cursor:grabbing; }
+.zuordnen-link { display:block; background:none; border:none; padding:0; margin-top:2px; font:inherit;
+                 font-size:0.75rem; color:var(--muted); cursor:pointer; text-align:left; }
+.zuordnen-link:hover { color:var(--primary); text-decoration:underline; }
+.zuordnen-box { margin:8px 0 4px 28px; padding:10px; border:1px solid var(--border); border-radius:10px; }
 </style>
 
 {% endblock %}
