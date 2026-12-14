@@ -30,6 +30,7 @@ https://github.com/user-attachments/assets/2beb3bbe-1006-4bad-8492-f8aa60174484
 - **✏️ Bearbeiten an einem Platz**: Klick auf den Produktnamen öffnet die Produktseite – dort stehen alle Angaben in einem Formular (Name, Menge, Inhalt, Lagerort, Kategorie, MHD, Gebinde, Einfrieren/Einkochen, Bild, Nährwerte, Notiz) mit einem Speichern-Knopf; „Speichern & zur Übersicht" springt zurück zur Zeile des Produkts. Dazu „verwendet in Rezepten"
 - **📷 Barcode-Scan** beim Anlegen – mit dem Scanner der Home-Assistant-App (Android & iPhone), der Handykamera, per Foto oder mit einem Handscanner: Name, Packungsinhalt, Nährwerte und Bild kommen automatisch aus **Open Food Facts**; ein schon bekannter Barcode bucht nur die Menge zu, auf Wunsch mit eigenem MHD
 - **🔎 Scan-Knopf an der Suche**: in der Übersicht 📷 antippen, Barcode scannen – das Produkt öffnet sich direkt. Die Suche findet Produkte auch über die eingetippte EAN oder mit einem Handscanner
+- **🔗 Barcode zuordnen**: einen unbekannten Barcode (z. B. eine andere Marke) einem vorhandenen Produkt geben, statt es neu anzulegen; auf der Produktseite trägt 📷 neben dem Barcode-Feld den Code per Scan ein
 - **Bild & Nährwerte** per Foto-Upload oder automatisch über **Open Food Facts** (per Barcode oder Namenssuche)
 - **⚖️ Packungsinhalt**: optional „Inhalt pro Packung/Dose/Stück" (z. B. 500 g, 1 l) – die Übersicht zeigt dann „3 Packung · à 500 g · 1,5 kg"; Open Food Facts trägt den Inhalt automatisch ein
 - **Angebrochen-Balken**: Füllstand der offenen Packung per Schieberegler (mit Packungsinhalt auch in Gramm, z. B. „noch 300 g") – unter 15 % wird automatisch 1 abgezogen
@@ -39,7 +40,7 @@ https://github.com/user-attachments/assets/2beb3bbe-1006-4bad-8492-f8aa60174484
 - **Mehrere Listen** – z.B. Edeka, Aldi, Drogerie
 - **Einzelpreis × Menge** = automatischer Gesamtpreis
 - **Drag & Drop** Sortierung
-- Erledigte Artikel automatisch in den Vorrat buchen
+- Erledigte Artikel automatisch in den Vorrat buchen – Einträge merken sich ihr Produkt; passt ein Eintrag zu keinem Produkt, wählst du beim Einbuchen per 🔗 ein vorhandenes oder legst ein neues an
 - Auto-Befüllung aus Produkten unter Mindestmenge
 
 ### 📖 Rezepte
@@ -267,7 +268,34 @@ Hier stehen die **aktuelle und die vorherige Version**. Alle älteren Versionen 
 Version schon fertig ist – stehen in der **[CHANGELOG.md](CHANGELOG.md)**.
 Home Assistant zeigt beim Update der App automatisch die neuen Einträge an.
 
-### 2.0.4 – aktuelle Version
+### 2.0.5 – aktuelle Version
+
+#### 🛒 Einkaufsliste kennt ihr Produkt
+- Einträge auf der Einkaufsliste merken sich jetzt das zugehörige Produkt: über 🛒 in der Übersicht und über „Unter Mindestmenge hinzufügen“ angelegte Einträge sind direkt verknüpft
+- Beim Abhaken mit „in Bestand buchen“, beim Nachbuchen und bei „Alle buchen“ wird in genau dieses Produkt gebucht
+- Bestehende Einträge werden beim Start einmalig mit dem Produkt gleichen Namens verknüpft (gleiche Einheit bevorzugt)
+- Freitext-Einträge ohne Produkt bleiben möglich; wird ein Produkt gelöscht, bleibt sein Listeneintrag als Freitext stehen
+
+#### 📷 Scan-Knopf am Barcode-Feld
+- Auf der Produktseite steht neben dem Feld „Barcode (EAN)“ jetzt ein **📷-Knopf**: Barcode scannen statt abtippen und mit „💾 Speichern“ übernehmen – so bekommen vorhandene Produkte schnell ihren Barcode
+
+#### 🔗 Vorhandenem Produkt zuordnen statt neu anlegen
+- Scan an der Suche: Einen unbekannten Barcode kannst du jetzt mit „🔗 Vorhandenem Produkt zuordnen“ einem Produkt geben, das es schon gibt – z. B. eine andere Mehl-Marke zu „Mehl“. Danach öffnet sich das Produkt
+- „Neues Produkt“: Nach dem Scan gibt es dieselbe Auswahl; danach lässt sich die Packung gleich zubuchen wie bei einem bekannten Barcode
+- Pro Produkt gibt es weiterhin einen Barcode: Hat das Produkt schon einen anderen, fragt die App vorher, ob er ersetzt werden soll
+- Einkaufsliste: Passt ein Eintrag zu keinem Produkt im Vorrat genau, steht darunter „kein passendes Produkt · 🔗 zuordnen“. Beim Einbuchen (✅📦 bzw. 📦) fragt die App, wohin gebucht werden soll – oder legt auf Wunsch wie bisher ein neues Produkt an
+- Ist ein Eintrag mit einem Produkt verknüpft, das anders heißt, zeigt die Liste es an (z. B. „→ Milch 3,5 %“), und die Meldung nach dem Buchen nennt es
+- „Alle buchen“ warnt vorher, welche Einträge als neue Produkte („Nicht zugeordnet“) angelegt würden
+
+#### 🐛 Fehlerbehebungen
+- Einkaufsliste: Ein Doppelklick auf ✅📦 konnte die Menge zweimal in den Vorrat buchen
+- Einkaufsliste: Beim Buchen in den Bestand wurde das Produkt über einen Teil des Namens gesucht – „Milch“ landete so z. B. bei „Hafermilch“. Ohne Verknüpfung zählt jetzt nur noch der ganze Name (Groß-/Kleinschreibung egal)
+- „Alle buchen“: Mehrere erledigte Einträge mit demselben neuen Namen legen nur noch ein Produkt an statt mehrere
+- „Zur Einkaufsliste“ (🛒) in der Übersicht: Enthielt der Ingress-Pfad von Home Assistant eine 0, landete der Eintrag nicht auf der gewählten Liste – jetzt wird gezielt nur die Listen-Nummer in der Adresse ersetzt
+
+🙏 Die Einkaufsliste mit Produkt-Verknüpfung hat [@Wambo86](https://github.com/Wambo86) beigesteuert – danke!
+
+### 2.0.4 – vorherige Version
 
 #### 📷 Scan-Knopf an der Suche
 - In der Übersicht steht neben dem Suchfeld jetzt ein **📷-Knopf**: Barcode scannen, und das Produkt öffnet sich direkt – mit dem Scanner der Home-Assistant-App, der Handykamera oder per Foto
@@ -303,22 +331,3 @@ Home Assistant zeigt beim Update der App automatisch die neuen Einträge an.
 - PDF-Import: Zubereitungsschritte mit „•“ gehen nicht verloren, Zutaten ohne Menge wie „Olivenöl zum Braten und für die Form“ bleiben in der Liste, Wörter wie „und so“ in einer Zutat beenden die Zutatenliste nicht mehr, Titel wie „Name - Rezept | Supermarkt“ werden erkannt, und Dateien mit der Endung „.PDF“ werden angenommen
 
 🙏 Die getrennten MHD, den besseren Rezept-Import und die Lesbarkeit im Erscheinungsbild „Wie Home Assistant“ hat [@redfox1921](https://github.com/redfox1921) beigesteuert – danke!
-
-### 2.0.0 – vorherige Version
-
-#### 📷 Barcode-Scan
-- Beim Anlegen eines Produkts: Barcode per Kamera (BarcodeDetector, ZXing als Fallback), Handscanner oder EAN-Eingabe erfassen
-- Name, Inhalt, Nährwerte und Bild kommen aus Open Food Facts; der Barcode wird gespeichert
-- Bereits bekannter Barcode: Menge zubuchen statt Dublette anlegen – bei Packung/Stück 1, bei g/kg/ml/l ist die Packungsgröße aus Open Food Facts vorbelegt und änderbar
-- In der Companion-App wird deren nativer Barcode-Scanner genutzt, auch ohne HTTPS
-- Im Browser ohne HTTPS (lokale `http://`-Adresse) wird der Barcode per Foto gelesen, weil Browser dort die Live-Kamera sperren
-- Neues Feld **Barcode (EAN)** im Produktformular: Ein Scan füllt es, auf der Produktseite lässt sich der Barcode auch nachträglich eintragen oder ändern. Hat ein anderes Produkt denselben Barcode, gibt es einen Hinweis
-- Die Suche in der Übersicht findet Produkte auch über den Barcode, auch mit Handscanner. Bleibt genau ein Treffer, öffnet Enter direkt das Produkt
-- 🙏 Den Barcode-Scan hat [@redfox1921](https://github.com/redfox1921) beigesteuert – danke!
-
-#### 🗺️ Roadmap
-- Neu: In der [ROADMAP.md](https://github.com/jenser1/ha-vorrat-addon/blob/main/ROADMAP.md) steht, woran wir arbeiten und was als Nächstes kommt – Wünsche gern als Issue
-
-#### 🐛 Fehlerbehebungen
-- Open Food Facts: Packungsgrößen mit Tausenderpunkt wie „1.000 g“ wurden als 1 g gelesen
-- Open Food Facts: Lieferte der Server statt eines Bildes eine Fehlerseite, landete sie als Produktbild – jetzt wird geprüft, ob es wirklich ein Bild ist

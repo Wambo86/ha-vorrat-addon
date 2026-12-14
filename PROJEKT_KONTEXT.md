@@ -4,7 +4,7 @@
 Home Assistant Add-on für Haushalts-Vorratsverwaltung mit Rezepten, Einkaufslisten und Web-Import.
 
 **GitHub:** https://github.com/jenser1/ha-vorrat-addon
-**Aktuelle Version:** 2.0.4
+**Aktuelle Version:** 2.0.5
 
 ---
 
@@ -36,7 +36,7 @@ ha-vorrat-addon/
     ├── app.py           # Flask-App (alle Routen & Logik)
     ├── translations.py  # DE/EN/FR/ES Übersetzungen
     ├── requirements.txt
-    ├── static/          # Icons, manifest.json, scan.js (Barcode-Scanner), zxing-0.21.3.min.js + zxing-LICENSE.txt
+    ├── static/          # Icons, manifest.json, scan.js (Barcode-Scanner), zuordnen.js (Produkt-Auswahl), zxing-0.21.3.min.js + zxing-LICENSE.txt
     └── templates/
         ├── base.html              # Layout, Bottom-Nav, Themes
         ├── index.html             # Produktübersicht mit Stepper
@@ -75,7 +75,9 @@ EinkaufsListe: id, name, erstellt
 
 Einkaufsliste: id, liste_id, name, menge, einheit,
                einzelpreis, erledigt, in_bestand,
-               position, hinzugefuegt
+               position, hinzugefuegt,
+               produkt_id (Integer, optional, ohne Fremdschlüssel; seit 2.0.5, PR #12 von Wambo86) – verknüpftes
+               Produkt; Migration einkauf_produkte_verknuepfen() verknüpft alte Einträge einmalig per Namen
 
 Rezept: id, name, beschreibung, anleitung, portionen,
         kategorie, quell_url, erstellt,
@@ -262,7 +264,13 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
     (off_inhalt_parsen(gesamt=True), Multipacks über _off_stueckzahl, Tausenderpunkte über _off_zahl)
   - off_bild_speichern(): OFF-Bild über bild_herunterladen() (SSRF-geschützt), Typ per bild_endung()
   - Feld „Barcode (EAN)“ in _produkt_felder.html (id f-barcode, vom Scan gefüllt) → barcode_aus_formular();
-    barcode_doppelt_hinweis() warnt, wenn ein anderes Produkt denselben Code hat
+    barcode_doppelt_hinweis() warnt, wenn ein anderes Produkt denselben Code hat. Auf der Produktseite
+    (nur `{% if produkt %}`) daneben ein 📷-Knopf (seit 2.0.5) – füllt das Feld, gespeichert wird mit „💾“
+  - „Vorhandenem Produkt zuordnen“ (seit 2.0.5): static/zuordnen.js (`produktAuswahl(box, opt)` = Suchliste,
+    `barcodeZuordnen(url, id, melden)`) auf Übersicht, „Neues Produkt“ und Einkaufsliste.
+    GET /api/produkte/auswahl (produkte_auswahl(): ein Eintrag je Name + Einheit, Vertreter = älteste frische
+    Zeile); POST /api/barcode/<code>/zuordnen setzt den Barcode auf alle Zeilen des Produkts – hat es schon
+    einen anderen, erst 409 mit Rückfrage, dann mit ersetzen=1. Weiterhin nur EIN Barcode je Produkt
   - Übersichtssuche: `<tr data-barcode>`; findet Teil-EAN und UPC/EAN mit führenden Nullen; Enter bei genau
     einem Treffer öffnet das Produkt, Enter mit ganzer EAN ohne Treffer sucht im ganzen Vorrat (codeSuchen)
 - Angebrochen-Balken auf der Detailseite: Füllstand-Schieberegler (angebrochen_prozent)
@@ -285,6 +293,11 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
 - Mehrere Einkaufslisten mit Drag & Drop
 - Einzelpreis × Menge Berechnung
 - Alle erledigten in Vorrat buchen (einzeln oder alle auf einmal)
+  - Ziel-Produkt (seit 2.0.5): produkt_fuer_eintrag() = Verknüpfung produkt_id > genau gleicher Name
+    (_bestes_produkt: gleiche Einheit, sonst kleinste ID) > keins → eintrag_in_bestand() legt
+    „Nicht zugeordnet“ an. Ohne Treffer zeigt die Liste „🔗 zuordnen“ (/einkauf/item/<id>/zuordnen bzw.
+    produkt_id im Buchen-Formular, eintrag_produkt_aus_formular()); „Alle buchen“ warnt vorher (data-ohne)
+  - einkauf_erledigt bucht nur, wenn der Eintrag noch nicht in_bestand ist (Doppelklick-Schutz)
 - Rezeptverwaltung mit Vorrat-Abgleich
 - Zeitangaben (vorbereitungszeit/kochzeit/gesamtzeit, Minuten): Web-Import übernimmt
   schema.org prepTime/cookTime/totalTime (zeit_zu_minuten, ISO-8601 -> Min), Text-Import
@@ -396,7 +409,7 @@ stehen in `CLAUDE.local.md` – per `.gitignore` vom Upload ausgeschlossen.
 ---
 
 ## Nächste geplante Features
-- Barcode-Scan & Behälter mit QR-Code: Reihenfolge steht öffentlich in **ROADMAP.md** (Schritte 1–9,
+- Barcode-Scan & Behälter mit QR-Code: Reihenfolge steht öffentlich in **ROADMAP.md** (Schritte 1–7,
   Einfrieren/Einkochen zuletzt) – dort pflegen, nicht hier doppelt
 - Übersicht aufräumen: Filter als 3 Auswahllisten, Kacheln anklickbar, „A“-Knopf als Symbol
 - Doppelte Lagerorte (z.B. „Küche“ + „Küche “ mit Leerzeichen) zusammenführen + beim Speichern strippen

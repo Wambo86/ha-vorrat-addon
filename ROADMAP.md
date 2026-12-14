@@ -16,6 +16,18 @@ wünscht.
 
 ## ✅ Schon da
 
+### Neu in Version 2.0.5
+
+- **Scan-Knopf am Barcode-Feld** – vorhandene Produkte auf der Produktseite per 📷 schnell mit ihrem Barcode
+  versehen
+- **Einem vorhandenen Produkt zuordnen, statt ein neues anzulegen** – einen unbekannten Barcode z. B. als
+  andere Mehl-Marke „Mehl“ zuordnen; Einträge der Einkaufsliste, die zu keinem Produkt genau passen, beim
+  Einbuchen einem vorhandenen Produkt zuordnen, statt sie als „Nicht zugeordnet“ neu anzulegen
+- **Einkaufsliste kennt ihr Produkt** – Einträge aus der Übersicht (🛒) und „Unter Mindestmenge“ merken sich ihr
+  Produkt und werden genau dort eingebucht; „Milch“ landet nicht mehr bei „Hafermilch“
+
+Die Einkaufsliste mit Produkt-Verknüpfung ist ein Beitrag von [@Wambo86](https://github.com/Wambo86) – danke!
+
 ### Neu in Version 2.0.4
 
 - **Scan-Knopf an der Suche** – in der Übersicht mit dem Handy scannen und direkt beim Produkt landen; ein
@@ -44,31 +56,28 @@ MHD, Rezept-Import und Lesbarkeit sind Beiträge von [@redfox1921](https://githu
 
 ### 📷 Barcode-Scan ausbauen
 
-1. **Scan-Knopf am Barcode-Feld** – vorhandene Produkte auf der Produktseite schnell mit ihrem Barcode versehen
-2. **Unbekannten Barcode einem vorhandenen Produkt zuordnen** – z. B. eine andere Mehl-Marke zu „Mehl“,
-   statt ein neues Produkt anzulegen
-3. **Ausbuchen per Scan** – umschaltbar zwischen Einbuchen, Ausbuchen und „auf die Einkaufsliste“
-4. **Scan-Station** – eine eigene Seite fürs Küchen-Tablet mit Handscanner: Jeder Scan bucht sofort, ohne Klick
-5. **Einkaufsliste per Scan** – leere Packung scannen → steht auf der Liste; im Laden scannen → abgehakt und
+1. **Ausbuchen per Scan** – umschaltbar zwischen Einbuchen, Ausbuchen und „auf die Einkaufsliste“
+2. **Scan-Station** – eine eigene Seite fürs Küchen-Tablet mit Handscanner: Jeder Scan bucht sofort, ohne Klick
+3. **Einkaufsliste per Scan** – leere Packung scannen → steht auf der Liste; im Laden scannen → abgehakt und
    eingebucht
-6. **Mehrere Barcodes pro Produkt** – z. B. verschiedene Marken für dasselbe Produkt
+4. **Mehrere Barcodes pro Produkt** – z. B. verschiedene Marken für dasselbe Produkt
 
 ### 🏠 Scanner direkt an Home Assistant
 
-7. **Scannen ganz ohne Handy** – für Bastler:
+5. **Scannen ganz ohne Handy** – für Bastler:
    - ESP32 mit Scanner-Modul (ESPHome), z. B. fest in der Küche oder an der Vorratskammer
    - USB-Scanner direkt am Home-Assistant-Server
    - Rückmeldung an Home Assistant – z. B. Piepton oder Anzeige, ob der Scan geklappt hat und was gebucht wurde
 
 ### 🔧 Pflege
 
-8. **Übersetzungen & Sicherheit** – Scan-Texte auf Englisch, Französisch und Spanisch; Produktbilder beim
+6. **Übersetzungen & Sicherheit** – Scan-Texte auf Englisch, Französisch und Spanisch; Produktbilder beim
    Scan nur noch direkt von Open Food Facts laden; den Scanner der Home-Assistant-App bei jedem größeren
    HA-Update prüfen
 
 ### 🧊 Zum Schluss: Eingefrorenes & Eingekochtes – Behälter mit QR-Code
 
-9. **Nie wieder rätseln, was in der Dose im Gefrierschrank steckt:**
+7. **Nie wieder rätseln, was in der Dose im Gefrierschrank steckt:**
    - **Behälter mit festem Code** – Dosen und Gläser bekommen einen QR-Code: als Aufkleber aus der App oder
      den Code, den manche Hersteller schon in den Deckel drucken
    - **Scannen zeigt den Inhalt** – was drin ist, seit wann und bis wann es hält; mit einem Tipp ausbuchen
