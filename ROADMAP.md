@@ -16,6 +16,19 @@ wünscht.
 
 ## ✅ Schon da
 
+### Neu in Version 2.0.6
+
+- **Scanner direkt an Home Assistant** – ein ESP32 mit Scanner-Modul (ESPHome) oder ein USB-Scanner bucht aus,
+  ein oder auf die Einkaufsliste, ganz ohne Handy; Home Assistant bekommt eine Rückmeldung, was gebucht wurde –
+  z. B. für eine Ansage oder einen Piepton
+- **Einkaufsliste per Scan** – leere Packung scannen → steht auf der Liste; im Laden scannen → abgehakt, zu Hause
+  mit einem Tipp eingebucht
+- **Automatisch nachkaufen** – fällt ein Produkt beim Ausbuchen unter seine Mindestmenge, kommt es von selbst auf
+  die Einkaufsliste (Einstellung)
+
+Der Scanner an Home Assistant und das automatische Nachkaufen sind ein Beitrag von
+[@Wambo86](https://github.com/Wambo86) – danke!
+
 ### Neu in Version 2.0.5
 
 - **Scan-Knopf am Barcode-Feld** – vorhandene Produkte auf der Produktseite per 📷 schnell mit ihrem Barcode
@@ -56,28 +69,19 @@ MHD, Rezept-Import und Lesbarkeit sind Beiträge von [@redfox1921](https://githu
 
 ### 📷 Barcode-Scan ausbauen
 
-1. **Ausbuchen per Scan** – umschaltbar zwischen Einbuchen, Ausbuchen und „auf die Einkaufsliste“
-2. **Scan-Station** – eine eigene Seite fürs Küchen-Tablet mit Handscanner: Jeder Scan bucht sofort, ohne Klick
-3. **Einkaufsliste per Scan** – leere Packung scannen → steht auf der Liste; im Laden scannen → abgehakt und
-   eingebucht
-4. **Mehrere Barcodes pro Produkt** – z. B. verschiedene Marken für dasselbe Produkt
-
-### 🏠 Scanner direkt an Home Assistant
-
-5. **Scannen ganz ohne Handy** – für Bastler:
-   - ESP32 mit Scanner-Modul (ESPHome), z. B. fest in der Küche oder an der Vorratskammer
-   - USB-Scanner direkt am Home-Assistant-Server
-   - Rückmeldung an Home Assistant – z. B. Piepton oder Anzeige, ob der Scan geklappt hat und was gebucht wurde
+1. **Scan-Station** – eine eigene Seite fürs Küchen-Tablet mit Handscanner oder Handykamera: umschaltbar zwischen
+   Einbuchen, Ausbuchen und „auf die Einkaufsliste“, jeder Scan bucht sofort, ohne Klick
+2. **Mehrere Barcodes pro Produkt** – z. B. verschiedene Marken für dasselbe Produkt
 
 ### 🔧 Pflege
 
-6. **Übersetzungen & Sicherheit** – Scan-Texte auf Englisch, Französisch und Spanisch; Produktbilder beim
+3. **Übersetzungen & Sicherheit** – Scan-Texte auf Englisch, Französisch und Spanisch; Produktbilder beim
    Scan nur noch direkt von Open Food Facts laden; den Scanner der Home-Assistant-App bei jedem größeren
    HA-Update prüfen
 
 ### 🧊 Zum Schluss: Eingefrorenes & Eingekochtes – Behälter mit QR-Code
 
-7. **Nie wieder rätseln, was in der Dose im Gefrierschrank steckt:**
+4. **Nie wieder rätseln, was in der Dose im Gefrierschrank steckt:**
    - **Behälter mit festem Code** – Dosen und Gläser bekommen einen QR-Code: als Aufkleber aus der App oder
      den Code, den manche Hersteller schon in den Deckel drucken
    - **Scannen zeigt den Inhalt** – was drin ist, seit wann und bis wann es hält; mit einem Tipp ausbuchen

@@ -1,6 +1,6 @@
 # Changelog
 
-## Nächste Version
+## 2.0.6
 
 ### 📷 Scanner über Home Assistant
 - Neues Event `vorrat_scan`: Ein Scanner an Home Assistant (ESP32 mit ESPHome, USB-Scanner) bucht direkt – Modus `aus` (leer/verbraucht), `ein` (aufgefüllt) oder `liste` (auf die Einkaufsliste), optional mit `menge`
@@ -26,6 +26,8 @@
 
 ### 🐛 Fehlerbehebungen
 - Scan in der App: Liegt ein Produkt auch in einem als Gefrierfach markierten Lagerort, landet eine frisch gescannte Packung nicht mehr dort, sondern in der frischen Zeile – wie schon bei Eingefrorenem und Eingekochtem
+
+🙏 Den Scanner über Home Assistant und das automatische Nachkaufen hat [@Wambo86](https://github.com/Wambo86) beigesteuert – danke!
 
 ## 2.0.5
 
