@@ -323,8 +323,9 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
   Einstellungen. scan_event_annehmen(): Entprellung (gleicher Code+Modus < 2 s), quelle wird
   durchgereicht, feuert vorrat_scan_ergebnis (meldung + meldung_kurz für Ansagen, _kurzname()).
   scan_verarbeiten(barcode, modus, menge): aus/ein/liste, unbekannter Code → status „unbekannt“ (nichts
-  anlegen). Mehrere Zeilen mit demselben Barcode (MHD): wie − und + die mit dem frühesten MHD, bei aus nur
-  Zeilen mit Bestand; bestand/mindestmenge im Ergebnis über gruppe_bestand() je Produkt.
+  anlegen). Mehrere Zeilen mit demselben Barcode: scan_reihenfolge() – EINE Stelle, auch für den Scan in
+  der App (api_barcode): Bestand zuerst, Eingefrorenes/Eingekochtes/Gefrierfach-Lagerort zuletzt, dann
+  frühestes MHD; bestand/mindestmenge im Ergebnis über gruppe_bestand() je Produkt.
 - „Unter Mindestmenge → Einkaufsliste“: EINE Stelle mindestmenge_auf_liste(p, liste, ueberall) für
   „⚡ Auto“, Scan „aus“ und ➖ (nachkauf_pruefen() prüft die Einstellung mindest_auto_liste), gerechnet
   wie unter_mindest_gruppen() über alle MHD-Zeilen (gruppe_zeilen()/gruppe_bestand());

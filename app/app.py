@@ -2442,6 +2442,16 @@ def scan_zubuchmenge(p, code):
         return None  # z. B. Packung in ml, Produkt in g: nicht umrechenbar
     return round(inhalt[0] * von[1] / nach[1], 3)
 
+def scan_reihenfolge(kandidaten):
+    """EINZIGE Stelle für „welche Zeile nimmt ein Scan?“ – Scan in der App und Scan-Event aus Home Assistant.
+    Bei mehreren Zeilen mit demselben Barcode (anderes MHD, anderer Lagerort): Zeilen mit Bestand zuerst;
+    Eingefrorenes, Eingekochtes und Zeilen in einem Gefrierfach-Lagerort nur, wenn es nichts anderes gibt
+    (eine frisch gekaufte Packung ist beides nicht); dann das früheste MHD."""
+    konserviert, frost = konserv_art(), frost_lagerorte()
+    return sorted(kandidaten, key=lambda p: ((p.menge or 0) <= 0,
+                                             p.id in konserviert or bool(p.lagerort and p.lagerort in frost),
+                                             p.mhd is None, p.mhd or date.max, p.id))
+
 @app.route("/api/barcode/<code>")
 def api_barcode(code):
     """Barcode-Scan: erst im eigenen Vorrat suchen (dann nur Menge erhöhen), sonst Open Food Facts."""
@@ -2450,10 +2460,7 @@ def api_barcode(code):
         return jsonify({"fehler": "Ungültiger Barcode."}), 400
     treffer = Produkt.query.filter(Produkt.barcode.in_(barcode_varianten(code))).all()
     if treffer:
-        # Mehrere Zeilen (anderes MHD): die mit dem frühesten MHD zuerst, leere zuletzt; Eingefrorenes und
-        # Eingekochtes nur, wenn es nichts anderes gibt (eine frisch gekaufte Packung ist beides nicht)
-        konserviert = konserv_art()
-        treffer.sort(key=lambda p: (p.menge <= 0, p.id in konserviert, p.mhd is None, p.mhd or date.max, p.id))
+        treffer = scan_reihenfolge(treffer)
         vorhanden = treffer[0]
         # Summe nur über dasselbe Produkt – ein anderes Produkt mit demselben Barcode zählt nicht mit
         treffer = [p for p in treffer if _gruppen_schluessel(p) == _gruppen_schluessel(vorhanden)]
@@ -4997,13 +5004,6 @@ _scan_zuletzt = {}         # (barcode, modus) → time.monotonic()
 _scan_lock = threading.Lock()
 SCAN_STATUS = {"verbunden": False, "letzter": None}  # für die Anzeige in den Einstellungen
 
-def _scan_produkt(kandidaten, modus):
-    """Welche Zeile gebucht wird, wenn mehrere Produkte/MHD-Zeilen denselben Barcode haben – wie − und +
-    in der Übersicht die Zeile mit dem frühesten MHD; beim Ausbuchen nur Zeilen mit Bestand."""
-    if modus == "aus":
-        kandidaten = [p for p in kandidaten if (p.menge or 0) > 0] or kandidaten
-    return min(kandidaten, key=lambda p: (p.mhd is None, p.mhd or date.max, p.id))
-
 def _kurzname(name):
     """Produktname für kurze Ansagen: bis zur ersten Zahl oder Klammer
     („Frische Weidemilch 1.5% Fett (Arla)“ → „Frische Weidemilch“)."""
@@ -5047,7 +5047,7 @@ def scan_verarbeiten(barcode, modus, menge=None):
         return _scan_ergebnis(barcode, modus, "unbekannt", meldung, off_name=name,
                               kurz=f"{_kurzname(name)} unbekannt" if name else "Unbekannter Barcode")
 
-    p = _scan_produkt(kandidaten, modus)
+    p = scan_reihenfolge(kandidaten)[0]  # dieselbe Zeile wie beim Scan in der App
     einheit = p.einheit or ""
     kurz = _kurzname(p.name)
 

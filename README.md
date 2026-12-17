@@ -208,7 +208,7 @@ das **Event `vorrat_scan`**. Eine Automation in deinem HA reicht den gescannten 
 - **`ein`** – Bestand steigt. Steht das Produkt (fest verknüpft) auf der Einkaufsliste, wird der Eintrag gleich abgehakt. Freitext-Einträge bleiben stehen.
 - **`liste`** – das Produkt kommt auf die Einkaufsliste (nicht doppelt).
 - **Unbekannter Barcode** – es wird nichts angelegt; die Rückmeldung sagt „unbekannt" (mit dem Namen aus Open Food Facts, falls bekannt). Den Barcode dann einmal in der App einem Produkt geben: mit 📷 an der Suche scannen und „➕ Neu anlegen“ oder „🔗 Vorhandenem Produkt zuordnen“ wählen.
-- **Mehrere MHD-Zeilen** eines Produkts: gebucht wird wie bei − und + die Zeile mit dem frühesten MHD (beim Ausbuchen nur Zeilen mit Bestand); Bestand und Mindestmenge gelten für das ganze Produkt.
+- **Mehrere Zeilen** eines Produkts (anderes MHD, anderer Lagerort): gebucht wird dieselbe Zeile wie beim Scan in der App – zuerst Zeilen mit Bestand, Eingefrorenes, Eingekochtes und Gefrierfach nur, wenn sonst nichts da ist, dann die mit dem frühesten MHD. Bestand und Mindestmenge gelten für das ganze Produkt.
 - Derselbe Code im selben Modus innerhalb von 2 Sekunden zählt nur einmal (Schutz vor Doppel-Lesungen).
 
 **Rückmeldung:** Nach jedem Scan feuert das Add-on **`vorrat_scan_ergebnis`** mit `status` (`ok` / `unbekannt` / `fehler`), `erfolg`, `meldung` (ganzer Satz, z. B. *„Milch: noch 1 Packung im Vorrat."*), `meldung_kurz` (für Ansagen beim Einscannen, z. B. *„Milch, jetzt 3"*), `produkt`, `bestand`, `einheit`, `unter_mindestmenge`, `auf_einkaufsliste` und ggf. `quelle`.
