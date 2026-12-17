@@ -42,6 +42,7 @@ https://github.com/user-attachments/assets/2beb3bbe-1006-4bad-8492-f8aa60174484
 - **Drag & Drop** Sortierung
 - Erledigte Artikel automatisch in den Vorrat buchen – Einträge merken sich ihr Produkt; passt ein Eintrag zu keinem Produkt, wählst du beim Einbuchen per 🔗 ein vorhandenes oder legst ein neues an
 - Auto-Befüllung aus Produkten unter Mindestmenge – per Knopf oder automatisch beim Ausbuchen (Einstellung)
+- **Einkaufsliste per Scan** – leere Packung mit 📷 scannen → steht auf der Liste; im Laden mit „📷 Abhaken“ jede Packung abhaken, zu Hause mit „📦 Alle buchen“ einbuchen
 - **Scanner über Home Assistant** – ESP32- oder USB-Scanner bucht aus, ein oder auf die Liste, ohne Handy ([siehe unten](#-scanner-über-home-assistant))
 
 ### 📖 Rezepte

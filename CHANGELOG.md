@@ -17,6 +17,13 @@
 - Ziel-Liste für Scans und automatische Einträge wählbar (Standard: die älteste Liste)
 - „⚡ Auto“, Scan und die neue Einstellung nutzen dieselbe Logik (Mindestmenge je Produkt über alle MHD-Zeilen)
 
+### 📷 Einkaufsliste per Scan
+- **Leere Packung scannen → steht auf der Liste:** Neuer 📷-Knopf bei „Artikel hinzufügen“. Das Produkt kommt verknüpft auf die Liste – mit der Menge, die bis zur Mindestmenge fehlt, sonst eine Packung. Steht es schon drauf, kommt es nicht doppelt. Ein unbekannter Barcode trägt den Namen aus Open Food Facts ins Eingabefeld ein
+- **Im Laden scannen → abgehakt:** Neuer Knopf „📷 Abhaken“ bei „Zu kaufen“. Jeder Scan hakt eine Packung ab: Stehen 3 Milch auf der Liste, bleiben nach dem ersten Scan 2 offen. Eingebucht wird zu Hause wie gewohnt mit „📦 Alle buchen“
+- Steht das gescannte Produkt nicht auf der Liste, fragt die App nach und trägt es auf Wunsch als gekauft ein
+- Ein Freitext-Eintrag mit genau gleichem Namen wird beim Abhaken mit dem gescannten Produkt verknüpft, damit „📦 Alle buchen“ es dorthin bucht
+- Der Scanner an Home Assistant (Modus `liste`) nutzt dieselbe Mengen-Logik
+
 ### 🐛 Fehlerbehebungen
 - Scan in der App: Liegt ein Produkt auch in einem als Gefrierfach markierten Lagerort, landet eine frisch gescannte Packung nicht mehr dort, sondern in der frischen Zeile – wie schon bei Eingefrorenem und Eingekochtem
 

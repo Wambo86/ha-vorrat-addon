@@ -32,6 +32,13 @@
   <input type="hidden" name="produkt_id" value="">
 </form>
 
+<!-- Scan auf der Liste: Kamerabild, Meldung und Nachfrage – das Skript setzt den Kasten in die Karte des
+     gedrückten 📷-Knopfs („Artikel hinzufügen“ bzw. „Zu kaufen“) -->
+<div id="scan-box" style="display:none; margin-bottom:12px;">
+  {% include "_scanner.html" %}
+  <div id="scan-frage" style="display:none; margin-top:8px; gap:8px; flex-wrap:wrap;"></div>
+</div>
+
 <!-- Listen-Tabs -->
 {% if alle_listen|length > 1 %}
 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
@@ -69,6 +76,9 @@
   <div class="card-header">
     <span class="card-title">➕ {{ t.add_item if t is defined else 'Artikel hinzufügen' }}</span>
     <div style="display:flex; gap:8px;">
+      <button type="button" class="btn btn-ghost btn-sm" id="scan-auf-liste"
+              title="Leere Packung scannen – das Produkt kommt auf diese Liste"
+              aria-label="Leere Packung scannen – das Produkt kommt auf diese Liste">📷</button>
       <button class="btn btn-ghost btn-sm" onclick="sortieren('name')">🔤</button>
       <button class="btn btn-ghost btn-sm" onclick="sortieren('orig')">↺</button>
     </div>
@@ -77,7 +87,7 @@
     <div class="form-grid">
       <div class="form-group" style="grid-column: 1 / -1;">
         <label>{{ t.name if t is defined else 'Artikel' }}</label>
-        <input type="text" name="name" required placeholder="{{ t.item_placeholder if t is defined else 'z. B. Milch...' }}">
+        <input type="text" name="name" id="neu-name" required placeholder="{{ t.item_placeholder if t is defined else 'z. B. Milch...' }}">
       </div>
       <div class="form-group">
         <label>{{ t.amount if t is defined else 'Menge' }}</label>
@@ -111,7 +121,11 @@
 <div class="card">
   <div class="card-header">
     <span class="card-title">🛒 {{ t.open_items if t is defined else 'Zu kaufen' }} ({{ offene|length }})</span>
-    <span style="font-size:0.75rem; color:var(--muted);">↕ ziehen</span>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span style="font-size:0.75rem; color:var(--muted);">↕ ziehen</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="scan-abhaken"
+              title="Im Laden scannen – abhaken; eingebucht wird zu Hause mit „📦 Alle buchen“">📷 Abhaken</button>
+    </div>
   </div>
 
   {% if offene %}
@@ -251,6 +265,97 @@
 <script>
 const SORT_URL = "{{ url_for('einkauf_sortieren', liste_id=liste.id) }}";
 const SYMBOL = "{{ waehrung_symbol if waehrung_symbol is defined else '€' }}";
+
+// ── Einkaufsliste per Scan ──
+// 📷 bei „Artikel hinzufügen“: leere Packung → Produkt auf diese Liste.
+// 📷 Abhaken bei „Zu kaufen“: im Laden gescannt → je Scan eine Packung abhaken; eingebucht wird zu Hause
+// mit „📦 Alle buchen“. Nach jeder Buchung lädt die Seite neu, die Meldung steht dann wieder am Knopf.
+const SCAN_URL = {{ url_for('einkauf_scan', liste_id=liste.id)|tojson }};
+const SCAN_MELDUNG = 'einkaufScanMeldung-{{ liste.id }}';
+const scanBox = document.getElementById('scan-box');
+const scanFrage = document.getElementById('scan-frage');
+let scanAktion = 'auf_liste';
+const listenScanner = barcodeScanner(function (code) { scanSenden(code, scanAktion); }, function () {
+  // „EAN eintippen“ im Scanner der Home-Assistant-App
+  const code = (prompt('Barcode (EAN) eingeben:') || '').replace(/\D/g, '');
+  if (code) scanSenden(code, scanAktion);
+});
+
+function scanKastenZeigen(aktion) {
+  scanAktion = aktion;
+  const knopf = document.getElementById(aktion === 'auf_liste' ? 'scan-auf-liste' : 'scan-abhaken');
+  knopf.closest('.card').querySelector('.card-header').after(scanBox);
+  scanBox.style.display = '';
+  frageLeeren();
+}
+function scanStarten(aktion) {
+  scanKastenZeigen(aktion);
+  listenScanner.status('');
+  listenScanner.starten();
+}
+document.getElementById('scan-auf-liste').onclick = function () { scanStarten('auf_liste'); };
+document.getElementById('scan-abhaken').onclick = function () { scanStarten('abhaken'); };
+
+function frageLeeren() { scanFrage.textContent = ''; scanFrage.style.display = 'none'; }
+function frageKnopf(text, klasse, onclick) {
+  const k = document.createElement('button');
+  k.type = 'button'; k.className = 'btn btn-sm ' + klasse; k.textContent = text; k.onclick = onclick;
+  scanFrage.appendChild(k);
+  scanFrage.style.display = 'flex';
+  return k;
+}
+
+async function scanSenden(code, aktion) {
+  frageLeeren();
+  listenScanner.status('Suche ' + code + ' …');
+  const csrf = document.querySelector('meta[name="csrf-token"]');
+  try {
+    const r = await fetch(SCAN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': csrf ? csrf.content : '' },
+      body: 'code=' + encodeURIComponent(code) + '&aktion=' + encodeURIComponent(aktion)
+    });
+    const d = await r.json().catch(function () {
+      throw new Error(r.status === 400 ? 'Sitzung abgelaufen – bitte die Seite neu laden.' : 'Serverfehler (' + r.status + ').');
+    });
+    if (!r.ok) { listenScanner.status(d.fehler || 'Fehler', true); return; }
+    if (d.status === 'ok') {
+      // Neu laden zeigt die Liste, wie sie jetzt ist; die Meldung kommt danach wieder an den Knopf
+      try { sessionStorage.setItem(SCAN_MELDUNG, JSON.stringify({ aktion: scanAktion, text: d.meldung })); } catch (e) {}
+      listenScanner.status(d.meldung);
+      location.reload();
+    } else if (d.status === 'nicht_auf_liste') {
+      listenScanner.status('„' + d.name + '“ steht nicht auf der Liste.');
+      frageKnopf('➕ Trotzdem als gekauft eintragen', 'btn-primary', function () {
+        this.disabled = true; scanSenden(code, 'gekauft');
+      });
+      frageKnopf('Abbrechen', 'btn-ghost', function () { frageLeeren(); listenScanner.status(''); });
+    } else if (d.status === 'unbekannt') {
+      if (aktion === 'auf_liste') {
+        const feld = document.getElementById('neu-name');
+        if (d.name) feld.value = d.name;
+        feld.focus();
+        listenScanner.status('Barcode ' + d.code + ' ist bei keinem Produkt eingetragen. ' +
+          (d.name ? 'Name aus Open Food Facts übernommen – bitte prüfen und „Hinzufügen“.' : 'Bitte den Namen eintippen.'));
+      } else {
+        listenScanner.status('Barcode ' + d.code + ' ist bei keinem Produkt eingetragen – bitte von Hand abhaken.', true);
+      }
+    } else {
+      listenScanner.status(d.meldung || '');
+    }
+  } catch (e) {
+    listenScanner.status('Scan fehlgeschlagen: ' + (e && e.message ? e.message : e), true);
+  }
+}
+
+// Meldung der letzten Buchung nach dem Neuladen wieder am Knopf zeigen
+(function () {
+  let m = null;
+  try { m = JSON.parse(sessionStorage.getItem(SCAN_MELDUNG) || 'null'); sessionStorage.removeItem(SCAN_MELDUNG); } catch (e) {}
+  if (!m || !m.text) return;
+  scanKastenZeigen(m.aktion === 'auf_liste' ? 'auf_liste' : 'abhaken');
+  listenScanner.status(m.text);
+})();
 
 // ── Vorhandenem Produkt zuordnen: statt beim Einbuchen „Nicht zugeordnet“ neu anzulegen ──
 const AUSWAHL_URL = {{ url_for('api_produkte_auswahl')|tojson }};

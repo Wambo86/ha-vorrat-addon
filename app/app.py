@@ -2827,6 +2827,70 @@ def nachkauf_pruefen(p):
         return None  # keine Liste anlegen, wenn es nichts nachzukaufen gibt
     return mindestmenge_auf_liste(p, standard_einkaufsliste(s.scan_liste_id), ueberall=True)
 
+# ── Einkaufsliste per Scan ──
+# Leere Packung scannen → auf die Liste (Listen-Seite und Scan-Event Modus „liste“); im Laden scannen →
+# abhaken, eingebucht wird erst zu Hause mit „📦 Alle buchen“. Die Zeile wählt scan_reihenfolge().
+
+def scan_auf_liste(p, code, liste, menge=None):
+    """Gescanntes Produkt verknüpft auf die Liste setzen. Menge: angegeben, sonst die Fehlmenge bis zur
+    Mindestmenge (über alle MHD-Zeilen), sonst eine Packung (bei g/ml die Packungsgröße), notfalls 1.
+    Ob es schon auf einer Liste steht, prüft der Aufrufer. Gibt den Eintrag zurück – ohne Commit."""
+    summe, mind = gruppe_bestand(p)
+    fehlend = round((mind or 0) - summe, 3)
+    anzahl = round(menge or (fehlend if fehlend > 0 else None) or scan_zubuchmenge(p, code) or 1, 3)
+    e = Einkaufsliste(liste=liste, name=p.name, menge=anzahl, einheit=p.einheit or "", produkt_id=p.id)
+    db.session.add(e)
+    return e
+
+def scan_eintrag_offen(p, liste_id):
+    """Offener Eintrag dieser Liste zum gescannten Produkt: verknüpft mit einer seiner Zeilen (anderes MHD)
+    oder – als Freitext – mit genau gleichem Namen wie beim Buchen (_einkauf_name_schluessel). None = keiner."""
+    zeilen_ids = {q.id for q in gruppe_zeilen(p)}
+    schluessel = _einkauf_name_schluessel(p.name)
+    offen = (Einkaufsliste.query.filter_by(liste_id=liste_id, erledigt=False)
+             .order_by(Einkaufsliste.position, Einkaufsliste.hinzugefuegt, Einkaufsliste.id).all())
+    return (next((e for e in offen if e.produkt_id in zeilen_ids), None)
+            or next((e for e in offen if not e.produkt_id and _einkauf_name_schluessel(e.name) == schluessel), None))
+
+def scan_abhaken(p, code, liste, offen):
+    """Im Laden gescannt → abhaken, noch nicht einbuchen. Je Scan eine Packung: Stehen 3 Milch auf der Liste,
+    bleiben nach dem ersten Scan 2 offen, die gescannte kommt zu den erledigten – weitere Scans sammeln sich in
+    demselben erledigten Eintrag. offen = Eintrag aus scan_eintrag_offen(); None = steht nicht auf der Liste,
+    trotzdem als gekauft eintragen. Passt die Einheit nicht (z. B. „2 l“ bei Packungen) oder ist die
+    Packungsgröße unbekannt, wird der ganze Eintrag abgehakt.
+    Gibt (erledigter Eintrag, gescannte Menge, Rest offen oder None) zurück – ohne Commit."""
+    einheit = (offen.einheit if offen else p.einheit) or ""
+    stueck = scan_zubuchmenge(p, code) if einheit == (p.einheit or "") else None
+    if offen is not None and not offen.produkt_id:
+        offen.produkt_id = p.id  # Freitext mit gleichem Namen: „📦 Alle buchen“ bucht dann genau hierher
+    zeilen_ids = {q.id for q in gruppe_zeilen(p)}
+    gekauft = (Einkaufsliste.query.filter(Einkaufsliste.liste_id == liste.id, Einkaufsliste.erledigt == True,  # noqa: E712
+                                          Einkaufsliste.in_bestand == False,  # noqa: E712
+                                          Einkaufsliste.produkt_id.in_(zeilen_ids), Einkaufsliste.einheit == einheit)
+               .order_by(Einkaufsliste.id).first())
+    if offen is None:
+        menge = stueck or 1
+    elif not stueck or stueck >= (offen.menge or 0):
+        menge = offen.menge or 0     # letzte Packung bzw. ganzer Eintrag
+        if not gekauft:
+            offen.erledigt = True
+            return offen, menge, None
+        db.session.delete(offen)
+        offen = None
+    else:
+        menge = stueck
+        offen.menge = round(offen.menge - stueck, 3)
+    if gekauft:
+        gekauft.menge = round((gekauft.menge or 0) + menge, 3)
+    else:
+        vorlage = offen or p
+        gekauft = Einkaufsliste(liste=liste, name=vorlage.name, menge=round(menge, 3), einheit=einheit,
+                                einzelpreis=offen.einzelpreis if offen else None, erledigt=True,
+                                produkt_id=offen.produkt_id if offen else p.id,
+                                position=offen.position if offen else 0)
+        db.session.add(gekauft)
+    return gekauft, menge, offen
+
 def einkauf_produkte_verknuepfen(cur):
     """Migration: bestehende Listeneinträge mit dem Produkt gleichen Namens verknüpfen (gleiche Einheit
     bevorzugt). Einträge ohne eindeutigen Namenstreffer bleiben Freitext. cur = sqlite3-Cursor."""
@@ -2927,6 +2991,45 @@ def einkauf_auto(liste_id):
     db.session.commit()
     flash(f"{hinzugefuegt} Artikel hinzugefügt.", "success")
     return redirect(url_for("einkauf_liste", liste_id=liste_id))
+
+@app.route("/einkauf/liste/<int:liste_id>/scan", methods=["POST"])
+def einkauf_scan(liste_id):
+    """Scan auf der Listen-Seite (AJAX). aktion: auf_liste = leere Packung → auf diese Liste;
+    abhaken = im Laden gescannt; gekauft = steht nicht drauf, nach Rückfrage trotzdem als gekauft eintragen.
+    status: ok (Seite neu laden) | info (nur Meldung) | nicht_auf_liste (nachfragen) | unbekannt."""
+    liste = EinkaufsListe.query.get_or_404(liste_id)
+    code = re.sub(r"\D", "", request.form.get("code") or "")
+    aktion = request.form.get("aktion")
+    if aktion not in ("auf_liste", "abhaken", "gekauft"):
+        return jsonify({"fehler": "Unbekannte Aktion."}), 400
+    if not (6 <= len(code) <= 14):
+        return jsonify({"fehler": "Ungültiger Barcode."}), 400
+    kandidaten = Produkt.query.filter(Produkt.barcode.in_(barcode_varianten(code))).all()
+    if not kandidaten:
+        # Zum Hinzufügen den Namen aus Open Food Facts vorschlagen; im Laden zählt Tempo, da nicht nachschlagen
+        daten = openfoodfacts_abrufen(code)[0] if aktion == "auf_liste" else None
+        return jsonify({"status": "unbekannt", "code": code, "name": (daten or {}).get("name") or ""})
+    p = scan_reihenfolge(kandidaten)[0]  # dieselbe Zeile wie beim Scan an der Suche
+    offen = scan_eintrag_offen(p, liste.id)
+    if aktion == "auf_liste":
+        if offen:
+            return jsonify({"status": "info", "meldung": f"„{offen.name}“ steht schon auf der Liste."})
+        e = scan_auf_liste(p, code, liste)
+        db.session.commit()
+        return jsonify({"status": "ok", "meldung": f"✔ „{p.name}“ steht jetzt auf der Liste "
+                                                   f"({zahl_de(e.menge, 3)} {e.einheit}).".replace(" )", ")")})
+    if offen is None and aktion == "abhaken":
+        return jsonify({"status": "nicht_auf_liste", "name": p.name})
+    gekauft, menge, rest = scan_abhaken(p, code, liste, offen)
+    db.session.commit()
+    was = f"„{gekauft.name}“ ({zahl_de(menge, 3)} {gekauft.einheit})".replace(" )", ")")
+    if offen is None:
+        meldung = f"✔ {was} als gekauft eingetragen."
+    elif rest:
+        meldung = f"✔ {was} abgehakt – noch {zahl_de(rest.menge, 3)} {rest.einheit} offen.".replace("  ", " ")
+    else:
+        meldung = f"✔ {was} abgehakt."
+    return jsonify({"status": "ok", "meldung": meldung})
 
 @app.route("/einkauf/item/<int:id>/erledigt", methods=["POST"])
 def einkauf_erledigt(id):
@@ -5056,15 +5159,11 @@ def scan_verarbeiten(barcode, modus, menge=None):
             return _scan_ergebnis(barcode, modus, "ok", f"{p.name} steht schon auf der Einkaufsliste.", p,
                                   kurz=f"{kurz} steht schon auf der Liste",
                                   aktion="schon_auf_liste", auf_einkaufsliste=True)
-        summe, mind = gruppe_bestand(p)
-        fehlend = round((mind or 0) - summe, 3)
-        anzahl = menge or (fehlend if fehlend > 0 else None) or scan_zubuchmenge(p, barcode) or 1
         liste = standard_einkaufsliste(get_settings().scan_liste_id)
-        db.session.add(Einkaufsliste(liste=liste, name=p.name, menge=round(anzahl, 3), einheit=einheit,
-                                     produkt_id=p.id))
+        e = scan_auf_liste(p, barcode, liste, menge)
         db.session.commit()
         return _scan_ergebnis(barcode, modus, "ok", f"{p.name} steht jetzt auf der Einkaufsliste „{liste.name}“.",
-                              p, kurz=f"{kurz} auf der Liste", aktion="auf_liste", menge=round(anzahl, 3),
+                              p, kurz=f"{kurz} auf der Liste", aktion="auf_liste", menge=e.menge,
                               auf_einkaufsliste=True, liste=liste.name)
 
     wert = menge or scan_zubuchmenge(p, barcode)

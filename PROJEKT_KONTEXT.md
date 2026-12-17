@@ -330,6 +330,12 @@ Werte werden per direktem SQL gespeichert/geladen (nicht ORM).
   „⚡ Auto“, Scan „aus“ und ➖ (nachkauf_pruefen() prüft die Einstellung mindest_auto_liste), gerechnet
   wie unter_mindest_gruppen() über alle MHD-Zeilen (gruppe_zeilen()/gruppe_bestand());
   Ziel-Liste über standard_einkaufsliste(scan_liste_id).
+- Einkaufsliste per Scan (Listen-Seite, AJAX POST /einkauf/liste/<id>/scan, aktion auf_liste|abhaken|gekauft):
+  scan_auf_liste() (Fehlmenge bis Mindestmenge, sonst eine Packung – auch Scan-Event Modus liste),
+  scan_eintrag_offen() (verknüpft mit einer Zeile des Produkts oder Freitext mit gleichem Namen),
+  scan_abhaken(): je Scan eine Packung (scan_zubuchmenge), Rest bleibt offen, Gescanntes sammelt sich in
+  einem erledigten, nicht gebuchten Eintrag; eingebucht wird erst mit „📦 Alle buchen“. Nicht auf der Liste
+  → Rückfrage (aktion gekauft). Meldung nach dem Neuladen per sessionStorage wieder am Knopf.
 - PDF-Import mit Spalten-Erkennung (Kaufland-Format, seit 2.0.4 auch ausgedruckte Rezeptseiten, PR #10 von
   redfox1921): pdf_spalten_grenze() sucht die echte Lücke, pdf_seitenrand() erkennt Kopf-/Fußzeilen nur am
   Seitenrand, zutat_parsen() zerlegt in Menge/Einheit/Name; Zutatenzeile als Include _zutat_zeile.html
