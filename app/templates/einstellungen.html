@@ -214,6 +214,53 @@
     </div>
   </div>
 
+  <!-- Barcode-Scanner über Home Assistant + automatische Einkaufsliste -->
+  <div class="card" id="scanner">
+    <div class="card-title" style="margin-bottom:6px;">📷 Scanner über Home Assistant &amp; Nachkaufen</div>
+    <p style="color:var(--muted); font-size:0.82rem; margin-bottom:14px;">
+      Ein Scanner an Home Assistant (z. B. ESP32 mit ESPHome oder USB-Scanner) bucht über das Event
+      <code>vorrat_scan</code> direkt in den Vorrat. Die App antwortet mit <code>vorrat_scan_ergebnis</code> –
+      z. B. für eine Ansage oder eine LED am Scanner. Einrichtung und Beispiele in der README.
+    </p>
+    {% if im_ha %}
+    <div style="font-size:0.82rem; margin-bottom:14px;">
+      {% if scan_status.verbunden %}🟢 Verbunden – die App lauscht auf <code>vorrat_scan</code>.
+      {% else %}🟠 Noch keine Verbindung zu Home Assistant – die App versucht es automatisch weiter.{% endif %}
+      {% if scan_status.letzter %}
+      <br><span style="color:var(--muted);">Letzter Scan ({{ scan_status.letzter.zeit }}, {{ scan_status.letzter.modus }}):
+        {{ scan_status.letzter.meldung }}</span>
+      {% endif %}
+    </div>
+    {% endif %}
+    <form method="post">
+      <input type="hidden" name="scan_einstellungen" value="1">
+      <label style="display:flex; gap:10px; align-items:flex-start; margin-bottom:14px; cursor:pointer;">
+        <input type="checkbox" name="mindest_auto_liste" value="1" style="width:auto; margin-top:3px;"
+               {{ 'checked' if settings.mindest_auto_liste }}>
+        <span>
+          <strong>Unter Mindestmenge automatisch auf die Einkaufsliste</strong><br>
+          <span style="color:var(--muted); font-size:0.78rem;">
+            Beim Ausbuchen (Scan „aus“ oder ➖ in der App) kommt ein Produkt mit der fehlenden Menge auf die
+            Liste, sobald es unter seine Mindestmenge fällt – wenn es nicht schon auf einer Liste steht.
+            Produkte ohne Mindestmenge kommen nie automatisch auf die Liste.
+          </span>
+        </span>
+      </label>
+      <div class="form-group" style="margin-bottom:16px;">
+        <label style="font-size:0.85rem; font-weight:600; color:var(--muted); display:block; margin-bottom:8px;">
+          Ziel-Liste für Scans und automatische Einträge
+        </label>
+        <select name="scan_liste_id" style="width:100%;">
+          <option value="">— automatisch (älteste Liste) —</option>
+          {% for l in listen %}
+          <option value="{{ l.id }}" {{ 'selected' if settings.scan_liste_id == l.id }}>{{ l.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">💾 Scanner-Einstellungen speichern</button>
+    </form>
+  </div>
+
   <!-- Verwaltung: Lagerorte / Kategorien / Einheiten -->
   <div class="card" id="verwaltung">
     <div class="card-title" style="margin-bottom:6px;">🗂️ Verwaltung</div>
